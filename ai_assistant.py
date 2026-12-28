@@ -757,20 +757,24 @@ if user_input := st.chat_input(
 
       except Exception as exc:
         last_error = str(exc)
-        if (
-            "429" in last_error
-            or "RESOURCE_EXHAUSTED" in last_error
-            or "404" in last_error
+        if any(
+            err in last_error
+            for err in [
+                "429",
+                "RESOURCE_EXHAUSTED",
+                "404",
+                "503",
+                "UNAVAILABLE",
+                "500",
+            ]
         ):
           continue
         else:
           st.error(f"Lỗi hệ thống: {exc}")
           break
 
-    if not success and (
-        "429" in last_error or "RESOURCE_EXHAUSTED" in last_error
-    ):
+    if not success:
       st.error(
-          "⚠️ Tất cả các mô hình miễn phí hôm nay đều đã hết lượt. Vui lòng"
-          " đợi vài tiếng để hồi lượt!"
+          "⚠️ Các máy chủ AI miễn phí hiện đang quá tải hoặc hết lượt tạm thời."
+          " Bạn hãy đợi vài phút rồi thử lại nhé!"
       )
