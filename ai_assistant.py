@@ -71,7 +71,7 @@ def validate_public_url(url: str) -> str:
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; PersonalAIAssistant/3.5)",
+      "User-Agent": "Mozilla/5.0 (compatible; PersonalAIAssistant/3.8)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -249,7 +249,7 @@ def execute_ai_python_code(
     return f"Lỗi thực thi Python: {exc}", None
 
 # -------------------- 4. CẤU HÌNH GIAO DIỆN --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V3.5", page_icon="🚀", layout="wide")
+st.set_page_config(page_title="Siêu Trợ Lý AI V3.8", page_icon="🚀", layout="wide")
 st.title(
     "🚀 Siêu Trợ Lý AI (Tự Tìm Mạng • Tư Duy Phản Biện • Tự Chạy Python)"
 )
@@ -269,7 +269,6 @@ if "long_term_memory" not in st.session_state:
 with st.sidebar:
   st.header("⚙️ Trung Tâm Điều Khiển")
 
-  # Khóa API tự động
   if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"].strip():
     api_key = st.secrets["GEMINI_API_KEY"].strip()
     st.success("🔒 API Key đã tự động nạp và khóa an toàn.")
@@ -350,7 +349,7 @@ with st.sidebar:
       except Exception:
         st.error("File trí nhớ không hợp lệ.")
 
- with st.expander("🛠️ Chỉnh sửa Luật chơi (System Prompt)"):
+  with st.expander("🛠️ Chỉnh sửa Luật chơi (System Prompt)"):
     system_prompt = st.text_area(
         "Vai trò của AI:",
         value=(
@@ -371,7 +370,7 @@ with st.sidebar:
         ),
         height=180,
     )
-# -------------------- SIDEBAR (NỬA DƯỚI - GIỮ THỤT LỀ TRONG WITH ST.SIDEBAR) --------------------
+# -------------------- SIDEBAR (NỬA DƯỚI - GIỮ THỤT LỀ 2 DẤU CÁCH) --------------------
   st.divider()
   st.subheader("📁 Nạp Tài Liệu, Bảng Tính & Ảnh")
   uploaded_files = st.file_uploader(
@@ -521,7 +520,6 @@ if user_input := st.chat_input(
         "🌐 Tầng 1: Đang tự động tìm kiếm thông tin mới trên Internet...",
         expanded=True,
     ) as status:
-      # Dùng AI tối ưu từ khóa tìm kiếm (nếu lỗi thì dùng thẳng câu hỏi gốc của bạn)
       search_keyword = user_input.strip()
       for m_name in models_to_try:
         try:
@@ -542,7 +540,7 @@ if user_input := st.chat_input(
 
       status.update(label=f"🔎 Đang tra cứu mạng: '{search_keyword}'...")
       try:
-        found_sources, search_errs = collect_search_sources(
+        found_sources, _ = collect_search_sources(
             search_keyword, max_results=5
         )
         if found_sources:
@@ -570,8 +568,7 @@ if user_input := st.chat_input(
         status.update(
             label=f"⚠️ Lỗi kết nối công cụ tìm kiếm: {e}", state="complete"
         )
-
-  # TẦNG 2: TỰ CHẠY CODE PYTHON ĐỂ TÍNH TOÁN CHÍNH XÁC HOẶC VẼ BIỂU ĐỒ
+# TẦNG 2: TỰ CHẠY CODE PYTHON ĐỂ TÍNH TOÁN CHÍNH XÁC HOẶC VẼ BIỂU ĐỒ
   python_exec_result = ""
   generated_chart_bytes = None
   if python_interpreter_mode:
@@ -652,7 +649,8 @@ if user_input := st.chat_input(
     full_instruction += (
         "\n--- DỮ LIỆU TÌM KIẾM INTERNET ---\n"
         "Hãy tổng hợp chi tiết các thông tin mới nhất từ các nguồn dưới đây"
-        " để trả lời câu hỏi. Gắn ký hiệu trích dẫn, [2]... vào từng ý.\n"
+        " để trả lời câu hỏi. Gắn ký hiệu trích dẫn, [2]... và đường link URL"
+        " cụ thể lấy từ nguồn vào từng ý, tuyệt đối không tự bịa tên báo:\n"
         + auto_sources_text
     )
   if python_exec_result:
@@ -661,7 +659,7 @@ if user_input := st.chat_input(
         "Hãy sử dụng số liệu thực tế dưới đây để trả lời người dùng:\n"
         + python_exec_result
     )
-  chat_history = []
+chat_history = []
   for i, message in enumerate(st.session_state.messages):
     role = "user" if message["role"] == "user" else "model"
     parts = [types.Part.from_text(text=message["content"])]
@@ -711,8 +709,8 @@ if user_input := st.chat_input(
                 " kiểm tra xem bản nháp trên có sai sót logic, thiếu sót góc"
                 " nhìn, hoặc diễn đạt rườm rà không. Sau đó viết lại MỘT BẢN"
                 " TRẢ LỜI HOÀN CHỈNH, SẮC BÉN VÀ SÂU SẮC NHẤT cho người dùng"
-                " (chỉ xuất bản hoàn chỉnh cuối cùng, không nhắc lại quá trình"
-                " nháp)."
+                " (nhớ giữ nguyên mục '💡 Gợi ý & Câu hỏi mở rộng:' ở cuối"
+                " bài, không nhắc lại quá trình nháp)."
             )
             think_status.update(
                 label="✨ Đang tổng hợp câu trả lời tối ưu nhất..."
