@@ -649,7 +649,7 @@ if user_input := st.chat_input(
         "Hãy sử dụng số liệu thực tế dưới đây để trả lời người dùng:\n"
         + python_exec_result
     )
-chat_history = []
+  chat_history = []
   for i, message in enumerate(st.session_state.messages):
     role = "user" if message["role"] == "user" else "model"
     parts = [types.Part.from_text(text=message["content"])]
