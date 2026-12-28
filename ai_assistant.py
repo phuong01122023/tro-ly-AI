@@ -286,8 +286,8 @@ with st.sidebar:
   model_choice = st.selectbox(
       "Mô hình ưu tiên (Tự đổi nếu hết lượt):",
       [
-          "gemini-2.5-flash-lite",
-          "gemini-2.5-flash",
+          "gemini-3.5-flash-lite",
+          "gemini-3.5-flash",
           "gemini-3.6-flash",
           "gemini-3.8-flash",
       ],
