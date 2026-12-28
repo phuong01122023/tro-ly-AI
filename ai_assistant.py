@@ -10,18 +10,20 @@ st.title("🧠 Trợ Lý AI Thông Minh (Có Trí Nhớ & Đọc Tài Liệu)")
 # 2. Thanh bên (Sidebar) để cấu hình bộ não AI
 with st.sidebar:
     st.header("⚙️ Cấu hình Bộ Não")
+
+    # Tự động lấy API Key từ Streamlit Secrets nếu có
     if "GEMINI_API_KEY" in st.secrets:
-    api_key = st.secrets["GEMINI_API_KEY"]
-    st.success("✅ Đã tự động kết nối API Key")
-else:
-    api_key = st.text_input("Nhập Gemini API Key:", type="password")
-    
+        api_key = st.secrets["GEMINI_API_KEY"]
+        st.success("✅ Đã tự động kết nối API Key")
+    else:
+        api_key = st.text_input("Nhập Gemini API Key:", type="password")
+
     model_choice = st.selectbox(
         "Chọn mô hình xử lý:",
         ["gemini-3.5-flash", "gemini-3.8-flash"],
         index=0
     )
-    
+
     system_prompt = st.text_area(
         "Vai trò & Luật chơi của AI (System Prompt):",
         value=(
@@ -31,11 +33,11 @@ else:
         ),
         height=160
     )
-    
+
     st.divider()
     st.subheader("📁 Nạp kiến thức (Tài liệu)")
     uploaded_file = st.file_uploader("Tải lên file PDF, TXT, CSV hoặc Python", type=["pdf", "txt", "csv", "py", "md"])
-    
+
     doc_context = ""
     if uploaded_file is not None:
         if uploaded_file.name.endswith(".pdf"):
@@ -104,9 +106,9 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
                     full_response += chunk.text
                     response_placeholder.markdown(full_response + "▌")
             response_placeholder.markdown(full_response)
-            
+
             # Lưu câu trả lời của AI vào bộ nhớ
             st.session_state.messages.append({"role": "assistant", "content": full_response})
-            
+
         except Exception as e:
             st.error(f"Lỗi khi gọi API: {e}")
