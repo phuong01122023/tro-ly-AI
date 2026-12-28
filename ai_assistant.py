@@ -94,7 +94,7 @@ with st.sidebar:
     
     model_choice = st.selectbox(
         "Chọn mô hình xử lý:",
-        ["gemini-2.5-flash", "gemini-2.5-pro"],
+        ["gemini-3.5-flash", "gemini-3.5-pro"],
         index=0
     )
     
