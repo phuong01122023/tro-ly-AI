@@ -68,11 +68,10 @@ def validate_public_url(url: str) -> str:
   if not is_public_host(parsed.hostname):
     raise ValueError("Website không truy cập được.")
   return url
-
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; PersonalAIAssistant/2.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; PersonalAIAssistant/3.5)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -122,11 +121,12 @@ def fetch_website_text(url: str) -> tuple[str, str]:
         raise ValueError("Trang web trống.")
       return title or current_url, page_text[:40000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
+
 # -------------------- 3. TÌM KIẾM MẠNG, XUẤT WORD & CHẠY PYTHON --------------------
 def search_web(query: str, max_results: int = 5) -> list[dict]:
   if not query.strip():
     return []
-  results = DDGS().text(query.strip(), max_results=max_results)
+  results = DDGS().text(query.strip(), region="vn-vi", max_results=max_results)
   cleaned, seen_urls = [], set()
   for item in results or []:
     url = item.get("href") or item.get("url")
@@ -150,7 +150,7 @@ def search_web(query: str, max_results: int = 5) -> list[dict]:
   return cleaned
 
 def collect_search_sources(
-    query: str, max_results: int = 4
+    query: str, max_results: int = 5
 ) -> tuple[list[dict], list[str]]:
   results = search_web(query, max_results=max_results)
   sources, errors = [], []
@@ -196,7 +196,6 @@ def create_word_file(content: str) -> bytes:
   doc.save(buffer)
   buffer.seek(0)
   return buffer.getvalue()
-
 def execute_ai_python_code(
     code_str: str, df_dict: dict
 ) -> tuple[str, BytesIO | None]:
@@ -248,10 +247,11 @@ def execute_ai_python_code(
     )
   except Exception as exc:
     return f"Lỗi thực thi Python: {exc}", None
+
 # -------------------- 4. CẤU HÌNH GIAO DIỆN --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V3", page_icon="🚀", layout="wide")
+st.set_page_config(page_title="Siêu Trợ Lý AI V3.5", page_icon="🚀", layout="wide")
 st.title(
-    "🚀 Siêu Trợ Lý AI (Tư Duy Phản Biện • Tự Chạy Python • Trí Nhớ Vĩnh Viễn)"
+    "🚀 Siêu Trợ Lý AI (Tự Tìm Mạng • Tư Duy Phản Biện • Tự Chạy Python)"
 )
 st.caption(f"🕒 Thời gian hệ thống: **{get_vietnam_time_str()}**")
 
@@ -265,11 +265,11 @@ if "website_url" not in st.session_state:
   st.session_state.website_url = ""
 if "long_term_memory" not in st.session_state:
   st.session_state.long_term_memory = ""
-
 # -------------------- 5. SIDEBAR (NỬA TRÊN) --------------------
 with st.sidebar:
   st.header("⚙️ Trung Tâm Điều Khiển")
 
+  # Khóa API tự động
   if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"].strip():
     api_key = st.secrets["GEMINI_API_KEY"].strip()
     st.success("🔒 API Key đã tự động nạp và khóa an toàn.")
@@ -495,46 +495,69 @@ if user_input := st.chat_input(
   client = genai.Client(api_key=api_key)
   backup_models = [
       model_choice,
-      "gemini-2.5-flash-lite",
-      "gemini-2.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
       "gemini-3.6-flash",
       "gemini-3.8-flash",
   ]
   models_to_try = list(dict.fromkeys(backup_models))
 
-  # TẦNG 1: TỰ ĐỘNG TÌM KIẾM MẠNG (NẾU CẦN)
+  # TẦNG 1: TỰ ĐỘNG TÌM KIẾM MẠNG (XOAY VÒNG MODEL CHỐNG LỖI)
   auto_sources_text = ""
-  if auto_search_enabled and not doc_context and not uploaded_images:
+  found_links_summary = ""
+  if auto_search_enabled:
     with st.status(
-        "🌐 Tầng 1: Đang kiểm tra nhu cầu tra cứu Internet...", expanded=False
+        "🌐 Tầng 1: Đang phân tích nhu cầu tra cứu Internet...", expanded=True
     ) as status:
-      try:
-        router_prompt = (
-            f"Thời gian hiện tại: {get_vietnam_time_str()}.\n"
-            f"Câu hỏi: '{user_input}'\n"
-            "Nếu cần tra cứu tin tức mới, giá cả, sự kiện thực tế trên mạng,"
-            " trả về DUY NHẤT cụm từ khóa tìm kiếm ngắn gọn (tối đa 8 từ). Nếu"
-            " không cần, trả về đúng chữ: NO_SEARCH"
-        )
-        router_res = client.models.generate_content(
-            model="gemini-2.5-flash-lite", contents=router_prompt
-        )
-        decision = (router_res.text or "").strip()
-        if decision and "NO_SEARCH" not in decision.upper():
-          status.update(label=f"🔎 Đang tìm và đọc web: '{decision}'...")
-          found_sources, _ = collect_search_sources(decision, max_results=4)
+      decision = ""
+      for m_name in models_to_try:
+        try:
+          router_prompt = (
+              f"Thời gian hiện tại: {get_vietnam_time_str()}.\n"
+              f"Câu hỏi người dùng: '{user_input}'\n"
+              "Nếu câu hỏi cần thông tin thời sự, cập nhật tình trạng, giá cả,"
+              " sự kiện thực tế trên mạng, hãy sửa lỗi chính tả (nếu có) và"
+              " trả về DUY NHẤT cụm từ khóa tìm kiếm Google tiếng Việt chuẩn"
+              " (tối đa 8 từ). Nếu chỉ là chào hỏi, dịch thuật hoặc giải toán"
+              " thuần túy, trả về đúng chữ: NO_SEARCH"
+          )
+          router_res = client.models.generate_content(
+              model=m_name, contents=router_prompt
+          )
+          decision = (router_res.text or "").strip()
+          if decision:
+            break
+        except Exception:
+          continue
+
+      if decision and "NO_SEARCH" not in decision.upper():
+        status.update(label=f"🔎 Đang tìm kiếm trên mạng: '{decision}'...")
+        try:
+          found_sources, _ = collect_search_sources(decision, max_results=5)
           if found_sources:
             auto_sources_text = format_sources_for_ai(found_sources)
+            links_list = "\n".join(
+                [f"- [{s['title']}]({s['url']})" for s in found_sources]
+            )
+            found_links_summary = (
+                f"\n\n---\n**🌐 Nguồn Internet AI đã tự tra cứu ({decision}):**\n"
+                + links_list
+            )
             status.update(
-                label=f"✅ Đã thu thập {len(found_sources)} nguồn web!",
+                label=f"✅ Đã đọc xong {len(found_sources)} nguồn web!",
                 state="complete",
             )
           else:
-            status.update(label="⚠️ Không có nguồn web mới.", state="complete")
-        else:
-          status.update(label="💡 Không cần tra cứu mạng.", state="complete")
-      except Exception:
-        status.update(label="⚡ Bỏ qua bước tìm mạng.", state="complete")
+            status.update(
+                label="⚠️ Không tìm thấy bài viết phù hợp trên mạng.",
+                state="complete",
+            )
+        except Exception as e:
+          status.update(label=f"⚠️ Lỗi kết nối tìm kiếm: {e}", state="complete")
+      else:
+        status.update(
+            label="💡 Câu hỏi không cần tra cứu Internet.", state="complete"
+        )
 
   # TẦNG 2: TỰ CHẠY CODE PYTHON ĐỂ TÍNH TOÁN CHÍNH XÁC HOẶC VẼ BIỂU ĐỒ
   python_exec_result = ""
@@ -544,50 +567,53 @@ if user_input := st.chat_input(
         "🐍 Tầng 2: Kiểm tra nhu cầu tính toán số học / vẽ biểu đồ...",
         expanded=False,
     ) as py_status:
-      try:
-        df_info = (
-            "Các bảng dữ liệu pandas có sẵn trong biến dictionary `dfs`:"
-            f" {list(dataframes_dict.keys())}"
-            if dataframes_dict
-            else "Không có bảng dữ liệu nào."
+      df_info = (
+          "Các bảng dữ liệu pandas có sẵn trong biến dictionary `dfs`:"
+          f" {list(dataframes_dict.keys())}"
+          if dataframes_dict
+          else "Không có bảng dữ liệu nào."
+      )
+      coder_prompt = (
+          f"Câu hỏi người dùng: '{user_input}'\n"
+          f"Thông tin bảng dữ liệu: {df_info}\n"
+          "Nếu câu hỏi yêu cầu tính toán phức tạp, thống kê số liệu từ bảng"
+          " Excel/CSV hoặc vẽ biểu đồ, hãy viết một đoạn code Python hoàn"
+          " chỉnh (chỉ dùng `print()` để xuất kết quả và `plt` để vẽ biểu đồ,"
+          " không dùng `plt.show()`). Truy cập bảng qua `dfs['ten_bang']`.\n"
+          "Nếu câu hỏi KHÔNG cần tính toán hay vẽ biểu đồ, trả về đúng chữ:"
+          " NO_CODE"
+      )
+      raw_code = ""
+      for m_name in models_to_try:
+        try:
+          code_res = client.models.generate_content(
+              model=m_name, contents=coder_prompt
+          )
+          raw_code = (code_res.text or "").strip()
+          if raw_code:
+            break
+        except Exception:
+          continue
+
+      if raw_code and "NO_CODE" not in raw_code.upper():
+        match = re.search(r"```(?:python)?\n(.*?)```", raw_code, re.DOTALL)
+        clean_code = match.group(1).strip() if match else raw_code
+        py_status.update(label="⚙️ Đang chạy code Python tính toán...")
+        out_text, chart_buf = execute_ai_python_code(clean_code, dataframes_dict)
+        python_exec_result = (
+            f"Code AI đã chạy:\n```python\n{clean_code}\n```\n"
+            f"Kết quả thực tế từ máy tính:\n{out_text}"
         )
-        coder_prompt = (
-            f"Câu hỏi người dùng: '{user_input}'\n"
-            f"Thông tin bảng dữ liệu: {df_info}\n"
-            "Nếu câu hỏi yêu cầu tính toán phức tạp, thống kê số liệu từ bảng"
-            " Excel/CSV hoặc vẽ biểu đồ, hãy viết một đoạn code Python hoàn"
-            " chỉnh (chỉ dùng `print()` để xuất kết quả và `plt` để vẽ biểu đồ,"
-            " không dùng `plt.show()`). Truy cập bảng qua `dfs['ten_bang']`.\n"
-            "Nếu câu hỏi KHÔNG cần tính toán hay vẽ biểu đồ, trả về đúng chữ:"
-            " NO_CODE"
+        if chart_buf:
+          generated_chart_bytes = chart_buf.getvalue()
+        py_status.update(
+            label="✅ Đã tính toán xong bằng Python (Chính xác 100%)!",
+            state="complete",
         )
-        code_res = client.models.generate_content(
-            model="gemini-2.5-flash-lite", contents=coder_prompt
+      else:
+        py_status.update(
+            label="💡 Không cần chạy code tính toán.", state="complete"
         )
-        raw_code = (code_res.text or "").strip()
-        if raw_code and "NO_CODE" not in raw_code.upper():
-          match = re.search(r"```(?:python)?\n(.*?)```", raw_code, re.DOTALL)
-          clean_code = match.group(1).strip() if match else raw_code
-          py_status.update(label="⚙️ Đang chạy code Python tính toán...")
-          out_text, chart_buf = execute_ai_python_code(
-              clean_code, dataframes_dict
-          )
-          python_exec_result = (
-              f"Code AI đã chạy:\n```python\n{clean_code}\n```\n"
-              f"Kết quả thực tế từ máy tính:\n{out_text}"
-          )
-          if chart_buf:
-            generated_chart_bytes = chart_buf.getvalue()
-          py_status.update(
-              label="✅ Đã tính toán xong bằng Python (Chính xác 100%)!",
-              state="complete",
-          )
-        else:
-          py_status.update(
-              label="💡 Không cần chạy code tính toán.", state="complete"
-          )
-      except Exception as e:
-        py_status.update(label=f"⚠️ Bỏ qua Python: {e}", state="complete")
 
   # TỔNG HỢP DỮ LIỆU VÀO HỆ THỐNG
   full_instruction = (
@@ -613,18 +639,17 @@ if user_input := st.chat_input(
   if auto_sources_text:
     full_instruction += (
         "\n--- DỮ LIỆU TÌM KIẾM INTERNET ---\n"
-        "Trích dẫn nguồn, [2]... và liệt kê link cuối bài.\n"
+        "Hãy tổng hợp chi tiết các thông tin mới nhất từ các nguồn dưới đây"
+        " để trả lời câu hỏi. Gắn ký hiệu trích dẫn, [2]... vào từng ý.\n"
         + auto_sources_text
     )
   if python_exec_result:
     full_instruction += (
         "\n--- KẾT QUẢ TÍNH TOÁN CHÍNH XÁC TỪ PYTHON ---\n"
-        "Hãy sử dụng số liệu thực tế dưới đây để trả lời người dùng (tuyệt đối"
-        " không tự đoán số khác):\n"
+        "Hãy sử dụng số liệu thực tế dưới đây để trả lời người dùng:\n"
         + python_exec_result
     )
-
-  chat_history = []
+chat_history = []
   for i, message in enumerate(st.session_state.messages):
     role = "user" if message["role"] == "user" else "model"
     parts = [types.Part.from_text(text=message["content"])]
@@ -642,7 +667,8 @@ if user_input := st.chat_input(
             )
         )
     chat_history.append(types.Content(role=role, parts=parts))
-# TẦNG 3: TƯ DUY PHẢN BIỆN 2 VÒNG (NẾU BẬT) & XUẤT KẾT QUẢ
+
+  # TẦNG 3: TƯ DUY PHẢN BIỆN 2 VÒNG (NẾU BẬT) & XUẤT KẾT QUẢ
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
@@ -707,7 +733,9 @@ if user_input := st.chat_input(
               full_response += chunk.text
               response_placeholder.markdown(full_response + "▌")
 
-        final_text = full_response or "AI không trả về nội dung."
+        final_text = (
+            full_response or "AI không trả về nội dung."
+        ) + found_links_summary
         response_placeholder.markdown(final_text)
 
         if generated_chart_bytes:
