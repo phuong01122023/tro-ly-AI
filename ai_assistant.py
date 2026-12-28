@@ -1,17 +1,17 @@
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from google import genai
 from google.genai import types
 from pypdf import PdfReader
-import pytz
 import streamlit as st
 
 # 1. Cấu hình trang giao diện
 st.set_page_config(page_title="Trợ Lý AI Cá Nhân", page_icon="🧠", layout="wide")
 
 
-# --- HÀM LẤY THỜI GIAN CHUẨN VIỆT NAM ---
+# --- HÀM LẤY THỜI GIAN CHUẨN VIỆT NAM (Dùng ZoneInfo có sẵn, không cần cài đặt) ---
 def get_vn_time():
-  tz_vn = pytz.timezone("Asia/Ho_Chi_Minh")
+  tz_vn = ZoneInfo("Asia/Ho_Chi_Minh")
   return datetime.now(tz_vn)
 
 
