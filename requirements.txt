@@ -1,4 +1,6 @@
 streamlit
 google-genai
 pypdf
-pillow
+python-docx
+pandas
+openpyxl
