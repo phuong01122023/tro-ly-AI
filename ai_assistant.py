@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import ipaddress
 import socket
 from urllib.parse import urljoin, urlparse
@@ -9,6 +10,24 @@ from google.genai import types
 from pypdf import PdfReader
 import requests
 import streamlit as st
+
+
+# -------------------- HÀM LẤY THỜI GIAN THỰC (VIỆT NAM) --------------------
+def get_vietnam_time_str() -> str:
+  """Lấy ngày giờ hiện tại chuẩn múi giờ Việt Nam (UTC+7)."""
+  vn_tz = timezone(timedelta(hours=7))
+  now = datetime.now(vn_tz)
+  days_vn = {
+      0: "Thứ Hai",
+      1: "Thứ Ba",
+      2: "Thứ Tư",
+      3: "Thứ Năm",
+      4: "Thứ Sáu",
+      5: "Thứ Bảy",
+      6: "Chủ Nhật",
+  }
+  thu = days_vn[now.weekday()]
+  return f"{thu}, ngày {now.strftime('%d/%m/%Y')}, lúc {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
 
 
 # -------------------- HÀM ĐỌC WEBSITE AN TOÀN --------------------
@@ -210,6 +229,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 # -------------------- 1. CẤU HÌNH GIAO DIỆN --------------------
 st.set_page_config(page_title="Trợ Lý AI Cá Nhân", page_icon="🧠", layout="wide")
 st.title("🧠 Trợ Lý AI Thông Minh (Có Trí Nhớ, Đọc Tài Liệu & Website)")
+st.caption(f"🕒 Thời gian hệ thống hiện tại: **{get_vietnam_time_str()}**")
 
 if "messages" not in st.session_state:
   st.session_state.messages = []
@@ -390,7 +410,15 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
   try:
     client = genai.Client(api_key=api_key)
 
-    full_instruction = system_prompt
+    # CẬP NHẬT THỜI GIAN THỰC VÀO NÃO AI MỖI LẦN HỎI
+    current_time_info = get_vietnam_time_str()
+    full_instruction = (
+        f"{system_prompt}\n\n"
+        "--- THÔNG TIN THỜI GIAN THỰC HIỆN TẠI ---\n"
+        f"Thời điểm hiện tại là: {current_time_info}.\n"
+        "Hãy luôn dùng mốc thời gian này làm chuẩn khi trả lời các câu hỏi về "
+        "hôm nay, hôm qua, tuần này, năm nay hoặc tính toán khoảng thời gian."
+    )
 
     if doc_context:
       full_instruction += (
