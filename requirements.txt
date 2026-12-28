@@ -1,3 +1,9 @@
-ddgs
+streamlit
+google-genai
+pypdf
 requests
 beautifulsoup4
+ddgs
+pillow
+python-docx
+openpyxl
