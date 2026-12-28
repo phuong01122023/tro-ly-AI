@@ -9,13 +9,13 @@ import streamlit as st
 st.set_page_config(page_title="Trợ Lý AI Cá Nhân", page_icon="🧠", layout="wide")
 
 
-# --- HÀM LẤY THỜI GIAN CHUẨN VIỆT NAM (Dùng ZoneInfo có sẵn, không cần cài đặt) ---
+# --- HÀM LẤY THỜI GIAN CHUẨN VIỆT NAM ---
 def get_vn_time():
   tz_vn = ZoneInfo("Asia/Ho_Chi_Minh")
   return datetime.now(tz_vn)
 
 
-# --- ĐỒNG HỒ THỜI GIAN THỰC (TỰ NHẢY GIÂY MÀ KHÔNG LÀM MẤT LỊCH SỬ CHAT) ---
+# --- ĐỒNG HỒ THỜI GIAN THỰC ---
 @st.fragment(run_every="1s")
 def hien_thi_dong_ho():
   now = get_vn_time()
@@ -25,17 +25,24 @@ def hien_thi_dong_ho():
   )
 
 
-# Tiêu đề và đồng hồ ở đầu trang
 st.title("🧠 Trợ Lý AI Thông Minh (Có Trí Nhớ & Đọc Tài Liệu)")
 hien_thi_dong_ho()
 
 # 2. Thanh bên (Sidebar) để cấu hình bộ não AI
 with st.sidebar:
   st.header("⚙️ Cấu hình Bộ Não")
-  api_key = st.text_input("Nhập Gemini API Key:", type="password")
+
+  # Khôi phục cơ chế tự động lấy API Key từ Streamlit Secrets
+  if "GEMINI_API_KEY" in st.secrets:
+    api_key = st.secrets["GEMINI_API_KEY"]
+    st.success("✅ Đã kết nối API Key tự động từ hệ thống!")
+  else:
+    api_key = st.text_input("Nhập Gemini API Key:", type="password")
 
   model_choice = st.selectbox(
-      "Chọn mô hình xử lý:", ["gemini-3.5-flash", "gemini-3.8-flash"], index=0
+      "Chọn mô hình xử lý:",
+      ["gemini-2.5-flash", "gemini-2.5-pro"],
+      index=0,
   )
 
   system_prompt = st.text_area(
@@ -76,7 +83,6 @@ with st.sidebar:
 if "messages" not in st.session_state:
   st.session_state.messages = []
 
-# Hiển thị lại các tin nhắn cũ kèm dấu thời gian (nếu có)
 for msg in st.session_state.messages:
   with st.chat_message(msg["role"]):
     if "time" in msg:
@@ -89,11 +95,9 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
     st.warning("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái trước khi chat!")
     st.stop()
 
-  # Lấy mốc thời gian ngay lúc người dùng gửi tin nhắn
   current_time_obj = get_vn_time()
   current_time_str = current_time_obj.strftime("%H:%M:%S - %d/%m/%Y")
 
-  # Lưu và hiển thị câu hỏi của người dùng
   st.session_state.messages.append(
       {"role": "user", "content": user_input, "time": current_time_str}
   )
@@ -101,10 +105,8 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
     st.caption(f"⏱️ {current_time_str}")
     st.markdown(user_input)
 
-  # Khởi tạo client Gemini
   client = genai.Client(api_key=api_key)
 
-  # Gộp thời gian thực + ngữ cảnh tài liệu vào chỉ dẫn hệ thống để AI nhận thức được thời gian
   full_instruction = (
       f"{system_prompt}\n\n[THÔNG TIN HỆ THỐNG: Thời gian thực hiện tại là"
       f" {current_time_str} (Múi giờ Việt Nam).]"
@@ -115,7 +117,6 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
         f" ---\n{doc_context[:100000]}"
     )
 
-  # Chuyển đổi lịch sử chat sang định dạng của SDK google-genai
   chat_history = []
   for m in st.session_state.messages:
     role = "user" if m["role"] == "user" else "model"
@@ -125,7 +126,6 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
         )
     )
 
-  # Gọi AI trả lời theo dạng Streaming (chữ chạy mượt mà)
   with st.chat_message("assistant"):
     ai_time_str = get_vn_time().strftime("%H:%M:%S - %d/%m/%Y")
     st.caption(f"⏱️ {ai_time_str}")
@@ -146,7 +146,6 @@ if user_input := st.chat_input("Nhập câu hỏi hoặc yêu cầu cho AI..."):
           response_placeholder.markdown(full_response + "▌")
       response_placeholder.markdown(full_response)
 
-      # Lưu câu trả lời của AI vào bộ nhớ kèm thời gian
       st.session_state.messages.append(
           {"role": "assistant", "content": full_response, "time": ai_time_str}
       )
