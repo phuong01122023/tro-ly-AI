@@ -7,3 +7,5 @@ ddgs
 pillow
 python-docx
 openpyxl
+pandas
+matplotlib
