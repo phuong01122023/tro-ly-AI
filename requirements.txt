@@ -9,3 +9,5 @@ python-docx
 openpyxl
 pandas
 matplotlib
+tavily-python
+groq
