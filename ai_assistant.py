@@ -10,6 +10,10 @@ st.title("🧠 Trợ Lý AI Thông Minh (Có Trí Nhớ & Đọc Tài Liệu)")
 # 2. Thanh bên (Sidebar) để cấu hình bộ não AI
 with st.sidebar:
     st.header("⚙️ Cấu hình Bộ Não")
+    if "GEMINI_API_KEY" in st.secrets:
+    api_key = st.secrets["GEMINI_API_KEY"]
+    st.success("✅ Đã tự động kết nối API Key")
+else:
     api_key = st.text_input("Nhập Gemini API Key:", type="password")
     
     model_choice = st.selectbox(
