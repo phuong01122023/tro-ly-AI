@@ -725,11 +725,7 @@ if user_input := st.chat_input(
             label=f"⚠️ Hội đồng Groq tạm vắng ({last_groq_err[:120]}), Gemini tự chủ trì.",
             state="complete",
         )
-      except Exception as e:
-        council_status.update(
-            label=f"⚠️ Chuyên gia Llama 3.3 tạm vắng ({e}), Gemini tự chủ trì.",
-            state="complete",
-        )
+      
 
   chat_history = []
   for i, message in enumerate(st.session_state.messages):
