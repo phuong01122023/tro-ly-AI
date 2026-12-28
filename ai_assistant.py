@@ -502,61 +502,62 @@ if user_input := st.chat_input(
   ]
   models_to_try = list(dict.fromkeys(backup_models))
 
-  # TẦNG 1: TỰ ĐỘNG TÌM KIẾM MẠNG (XOAY VÒNG MODEL CHỐNG LỖI)
+  # TẦNG 1: LUÔN TỰ ĐỘNG TÌM KIẾM MẠNG KHI BẬT CÔNG TẮC
   auto_sources_text = ""
   found_links_summary = ""
   if auto_search_enabled:
     with st.status(
-        "🌐 Tầng 1: Đang phân tích nhu cầu tra cứu Internet...", expanded=True
+        "🌐 Tầng 1: Đang tự động tìm kiếm thông tin mới trên Internet...",
+        expanded=True,
     ) as status:
-      decision = ""
+      # Dùng AI tối ưu từ khóa tìm kiếm (nếu lỗi thì dùng thẳng câu hỏi gốc của bạn)
+      search_keyword = user_input.strip()
       for m_name in models_to_try:
         try:
-          router_prompt = (
+          kw_prompt = (
               f"Thời gian hiện tại: {get_vietnam_time_str()}.\n"
-              f"Câu hỏi người dùng: '{user_input}'\n"
-              "Nếu câu hỏi cần thông tin thời sự, cập nhật tình trạng, giá cả,"
-              " sự kiện thực tế trên mạng, hãy sửa lỗi chính tả (nếu có) và"
-              " trả về DUY NHẤT cụm từ khóa tìm kiếm Google tiếng Việt chuẩn"
-              " (tối đa 8 từ). Nếu chỉ là chào hỏi, dịch thuật hoặc giải toán"
-              " thuần túy, trả về đúng chữ: NO_SEARCH"
+              f"Câu hỏi: '{user_input}'\n"
+              "Hãy viết lại thành 1 cụm từ khóa tìm kiếm Google tiếng Việt ngắn"
+              " gọn, chuẩn chính tả (tối đa 8 từ), chỉ trả về đúng từ khóa:"
           )
-          router_res = client.models.generate_content(
-              model=m_name, contents=router_prompt
+          kw_res = client.models.generate_content(
+              model=m_name, contents=kw_prompt
           )
-          decision = (router_res.text or "").strip()
-          if decision:
+          if kw_res.text and len(kw_res.text.strip()) > 2:
+            search_keyword = kw_res.text.strip().replace('"', "")
             break
         except Exception:
           continue
 
-      if decision and "NO_SEARCH" not in decision.upper():
-        status.update(label=f"🔎 Đang tìm kiếm trên mạng: '{decision}'...")
-        try:
-          found_sources, _ = collect_search_sources(decision, max_results=5)
-          if found_sources:
-            auto_sources_text = format_sources_for_ai(found_sources)
-            links_list = "\n".join(
-                [f"- [{s['title']}]({s['url']})" for s in found_sources]
-            )
-            found_links_summary = (
-                f"\n\n---\n**🌐 Nguồn Internet AI đã tự tra cứu ({decision}):**\n"
-                + links_list
-            )
-            status.update(
-                label=f"✅ Đã đọc xong {len(found_sources)} nguồn web!",
-                state="complete",
-            )
-          else:
-            status.update(
-                label="⚠️ Không tìm thấy bài viết phù hợp trên mạng.",
-                state="complete",
-            )
-        except Exception as e:
-          status.update(label=f"⚠️ Lỗi kết nối tìm kiếm: {e}", state="complete")
-      else:
+      status.update(label=f"🔎 Đang tra cứu mạng: '{search_keyword}'...")
+      try:
+        found_sources, search_errs = collect_search_sources(
+            search_keyword, max_results=5
+        )
+        if found_sources:
+          auto_sources_text = format_sources_for_ai(found_sources)
+          links_list = "\n".join(
+              [f"- [{s['title']}]({s['url']})" for s in found_sources]
+          )
+          found_links_summary = (
+              "\n\n---\n**🌐 Nguồn Internet AI đã tự tra cứu"
+              f" ({search_keyword}):**\n"
+              + links_list
+          )
+          status.update(
+              label=f"✅ Đã đọc xong {len(found_sources)} nguồn từ Internet!",
+              state="complete",
+          )
+        else:
+          status.update(
+              label=(
+                  f"⚠️ DuckDuckGo không trả về bài viết nào cho '{search_keyword}'."
+              ),
+              state="complete",
+          )
+      except Exception as e:
         status.update(
-            label="💡 Câu hỏi không cần tra cứu Internet.", state="complete"
+            label=f"⚠️ Lỗi kết nối công cụ tìm kiếm: {e}", state="complete"
         )
 
   # TẦNG 2: TỰ CHẠY CODE PYTHON ĐỂ TÍNH TOÁN CHÍNH XÁC HOẶC VẼ BIỂU ĐỒ
