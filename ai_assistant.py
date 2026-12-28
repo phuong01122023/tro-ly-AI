@@ -666,36 +666,65 @@ if user_input := st.chat_input(
 
   # TẦNG 3: HỘI ĐỒNG CHUYÊN GIA ĐA AI (LLAMA 3.3 PHẢN BIỆN + GEMINI TỔNG HỢP)
   llama_opinion = ""
+  # TẦNG 3: HỘI ĐỒNG CHUYÊN GIA ĐA AI (GROQ TỰ XOAY VÒNG MODEL + GIỚI HẠN TOKEN AN TOÀN)
+  llama_opinion = ""
   if multi_ai_council and groq_key:
     with st.status(
-        "👑 Tầng 3: Hội đồng Đa AI đang họp bàn (Llama 3.3 70B phân tích"
+        "👑 Tầng 3: Hội đồng Đa AI đang họp bàn (Chuyên gia Groq phân tích"
         " chéo)...",
         expanded=False,
     ) as council_status:
-      try:
-        groq_client = Groq(api_key=groq_key)
-        groq_res = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[
-                {"role": "system", "content": full_instruction[:24000]},
-                {"role": "user", "content": user_input},
-            ],
-            temperature=0.4,
-            max_tokens=1500,
+      groq_client = Groq(api_key=groq_key)
+      # Danh sách các model Groq miễn phí tự động dự phòng cho nhau
+      groq_models = [
+          "llama-3.3-70b-versatile",
+          "llama-3.1-8b-instant",
+          "meta-llama/llama-4-scout-17b-16e-instruct",
+          "qwen/qwen3-32b",
+          "gemma2-9b-it",
+      ]
+
+      # Rút gọn ngữ cảnh dưới 7.500 ký tự để không bao giờ vượt giới hạn gói miễn phí của Groq
+      safe_groq_context = full_instruction[:7500]
+      groq_success = False
+      last_groq_err = ""
+
+      for g_model in groq_models:
+        try:
+          groq_res = groq_client.chat.completions.create(
+              model=g_model,
+              messages=[
+                  {"role": "system", "content": safe_groq_context},
+                  {"role": "user", "content": user_input},
+              ],
+              temperature=0.4,
+              max_tokens=1200,
+          )
+          llama_opinion = groq_res.choices[0].message.content or ""
+          if llama_opinion:
+            full_instruction += (
+                "\n\n--- GÓC NHÌN PHẢN BIỆN TỪ CHUYÊN GIA HỘI ĐỒNG"
+                f" ({g_model}) ---\n"
+                "Hãy đối chiếu góc nhìn dưới đây với dữ liệu của bạn, chắt lọc"
+                " những ý sắc bén nhất và loại bỏ sai sót để viết ra câu trả"
+                " lời hoàn hảo nhất cho người dùng:\n"
+                + llama_opinion
+            )
+            council_status.update(
+                label=f"✅ Chuyên gia Groq ({g_model}) đã hoàn tất phân tích chéo!",
+                state="complete",
+            )
+            groq_success = True
+            break
+        except Exception as exc:
+          last_groq_err = str(exc)
+          continue
+
+      if not groq_success:
+        council_status.update(
+            label=f"⚠️ Hội đồng Groq tạm vắng ({last_groq_err[:120]}), Gemini tự chủ trì.",
+            state="complete",
         )
-        llama_opinion = groq_res.choices[0].message.content or ""
-        if llama_opinion:
-          full_instruction += (
-              "\n\n--- GÓC NHÌN PHẢN BIỆN TỪ CHUYÊN GIA LLAMA 3.3 70B ---\n"
-              "Hãy đối chiếu góc nhìn dưới đây của chuyên gia Llama 3.3 với dữ"
-              " liệu của bạn, chắt lọc những ý sắc bén nhất và loại bỏ sai sót"
-              " để viết ra câu trả lời hoàn hảo nhất cho người dùng:\n"
-              + llama_opinion
-          )
-          council_status.update(
-              label="✅ Chuyên gia Llama 3.3 70B đã hoàn tất phân tích chéo!",
-              state="complete",
-          )
       except Exception as e:
         council_status.update(
             label=f"⚠️ Chuyên gia Llama 3.3 tạm vắng ({e}), Gemini tự chủ trì.",
