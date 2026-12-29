@@ -145,10 +145,9 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     video_id = yt_match.group(1)
     try:
       from youtube_transcript_api import YouTubeTranscriptApi
-      transcript_list = YouTubeTranscriptApi.get_transcript(
-          video_id, languages=["vi", "en"]
-      )
-      full_transcript = " ".join([item["text"] for item in transcript_list])
+      ytt_api = YouTubeTranscriptApi()
+      transcript_obj = ytt_api.fetch(video_id, languages=["vi", "en"])
+      full_transcript = " ".join([snippet.text for snippet in transcript_obj])
       return f"YouTube Video ({video_id})", full_transcript[:35000]
     except Exception as yt_err:
       raise ValueError(
