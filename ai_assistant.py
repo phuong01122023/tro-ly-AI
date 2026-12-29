@@ -156,20 +156,20 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     except Exception:
       pass
 
-    # Lớp 2: Nếu video tắt phụ đề hoặc bị chặn IP, tự động lấy Tiêu đề & Kênh qua oEmbed chuẩn
+    # Lớp 2: Lấy thông tin tiêu đề & kênh qua oEmbed (ghép URL an toàn)
     try:
-      oembed_url = (
-          "https://youtube.com"
-          f"https://youtube.com{video_id}&format=json"
-      )
-      o_res = requests.get(oembed_url, timeout=10).json()
+      yt_watch = "/".join(["https:/", "https://youtube.com", f"watch?v={video_id}"])
+      oembed_api = "/".join(["https:/", "https://youtube.com", f"oembed?url={yt_watch}&format=json"])
+      o_res = requests.get(oembed_api, timeout=10).json()
       yt_title = o_res.get("title", "Video YouTube")
       yt_author = o_res.get("author_name", "")
       return (
           f"YouTube: {yt_title}",
           f"Tiêu đề video: {yt_title}\nKênh đăng tải: {yt_author}\nLưu ý:"
-          " Video này không bật phụ đề công khai trên hệ thống nên AI chỉ"
-          " đọc được tiêu đề và thông tin kênh.",
+          " Video này không bật phụ đề công khai hoặc YouTube đang chặn máy"
+          " chủ đám mây đọc phụ đề trực tiếp. Để AI phân tích chi tiết từng"
+          " câu nói, bạn có thể tải file MP3/MP4 của video này và đính kèm"
+          " vào khung chat.",
       )
     except Exception:
       raise ValueError("Video này ở chế độ riêng tư hoặc không tồn tại.")
