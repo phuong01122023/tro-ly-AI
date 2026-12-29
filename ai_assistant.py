@@ -233,9 +233,9 @@ def execute_ai_python_code(
 def generate_pro_image(
     prompt_en: str, gemini_api_key: str, hf_api_key: str = ""
 ) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh chất lượng cao qua Hugging Face Router (FLUX.1)."""
+  """Tạo hình ảnh FLUX.1 qua Hugging Face InferenceClient (Tự động chọn provider)."""
   if not hf_api_key.strip():
-    return None, "Chưa đọc được HF_API_KEY từ Secrets (Kiểm tra lại Phần 3 và Secrets)"
+    return None, "Chưa đọc được HF_API_KEY từ Secrets"
 
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt:
@@ -246,43 +246,31 @@ def generate_pro_image(
       "8k resolution, sharp focus, photorealistic"
   )
 
+  from huggingface_hub import InferenceClient
+  hf_client = InferenceClient(api_key=hf_api_key.strip())
+
   hf_models = [
       "black-forest-labs/FLUX.1-schnell",
       "black-forest-labs/FLUX.1-dev",
       "stabilityai/stable-diffusion-3.5-large",
-      "stabilityai/stable-diffusion-3.5-large-turbo",
   ]
-  headers = {
-      "Authorization": f"Bearer {hf_api_key.strip()}",
-      "Content-Type": "application/json",
-  }
 
-  last_status = ""
+  last_err = ""
   for model_id in hf_models:
     try:
-      # Ghép chuỗi URL chuẩn của Hugging Face Inference Router
-      api_url = "/".join([
-       "https:/",
-       "router.huggingface.co",
-       "hf-inference",
-       "models",
-       model_id,
-   ])
-      res = requests.post(
-          api_url,
-          headers=headers,
-          json={"inputs": enhanced_prompt},
-          timeout=50,
+      # Thư viện chính hãng tự động định tuyến sang provider đang hỗ trợ model này
+      pil_image = hf_client.text_to_image(
+          enhanced_prompt,
+          model=model_id,
       )
-      if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
-        return res.content, f"HuggingFace ({model_id.split('/')[-1]})"
-      else:
-        last_status = f"Mã lỗi {res.status_code}: {res.text[:120]}"
+      img_byte_arr = BytesIO()
+      pil_image.save(img_byte_arr, format="PNG")
+      return img_byte_arr.getvalue(), f"HuggingFace ({model_id.split('/')[-1]})"
     except Exception as e:
-      last_status = str(e)
+      last_err = str(e)
       continue
 
-  return None, last_status
+  return None, f"Lỗi tạo ảnh: {last_err[:150]}"
 
   # 2. Dự phòng bằng Pollinations AI
   try:
