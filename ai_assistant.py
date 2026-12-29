@@ -40,7 +40,7 @@ def get_vietnam_time_str() -> str:
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
 
-# -------------------- 2. HÀM ĐỌC WEBSITE AN TOÀN --------------------
+# -------------------- 2. ĐỌC WEBSITE AN TOÀN --------------------
 def is_public_host(hostname: str) -> bool:
   try:
     ip_addresses = [ipaddress.ip_address(hostname)]
@@ -57,7 +57,7 @@ def is_public_host(hostname: str) -> bool:
 def validate_public_url(url: str) -> str:
   url = url.strip()
   if not url:
-    raise ValueError("Bạn chưa nhập đường link website.")
+    raise ValueError("Chưa nhập đường link.")
   if not urlparse(url).scheme:
     url = "https://" + url
   parsed = urlparse(url)
@@ -74,14 +74,14 @@ def validate_public_url(url: str) -> str:
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; PersonalAIAssistant/4.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; FastAIAssistant/5.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
-    for _ in range(6):
+    for _ in range(5):
       current_url = validate_public_url(current_url)
       response = session.get(
-          current_url, headers=headers, timeout=(10, 20), allow_redirects=False
+          current_url, headers=headers, timeout=(8, 15), allow_redirects=False
       )
       if response.is_redirect or response.is_permanent_redirect:
         location = response.headers.get("Location")
@@ -115,96 +115,68 @@ def fetch_website_text(url: str) -> tuple[str, str]:
         response.encoding = response.encoding or response.apparent_encoding
         page_text = response.text
       else:
-        raise ValueError("Không hỗ trợ định dạng trang này.")
+        raise ValueError("Không hỗ trợ định dạng này.")
       lines = [
           line.strip() for line in page_text.splitlines() if line.strip()
       ]
       page_text = "\n".join(lines)
       if not page_text:
         raise ValueError("Trang web trống.")
-      return title or current_url, page_text[:40000]
+      return title or current_url, page_text[:35000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
 
-# -------------------- 3. TÌM KIẾM CHUYÊN SÂU (TAVILY + DUCKDUCKGO) --------------------
-def smart_search_internet(
-    query: str, tavily_key: str = "", max_results: int = 5
+# -------------------- 3. TÌM KIẾM TỐC ĐỘ CAO (TAVILY + DUCKDUCKGO) --------------------
+def fast_search_internet(
+    query: str, tavily_key: str = "", max_results: int = 4
 ) -> tuple[list[dict], str]:
-  """Ưu tiên dùng Tavily AI Search (sạch, chuẩn), tự động lùi về DuckDuckGo nếu chưa có key."""
   if not query.strip():
-    return [], "Không có từ khóa"
-
-  # Phương án 1: Dùng Tavily AI Search (Đẳng cấp Perplexity)
+    return [], ""
+  # Ưu tiên Tavily chế độ basic (tốc độ < 1 giây, nội dung sạch)
   if tavily_key.strip():
     try:
       tavily = TavilyClient(api_key=tavily_key.strip())
       res = tavily.search(
           query=query.strip(),
-          search_depth="advanced",
+          search_depth="basic",
           max_results=max_results,
-          include_raw_content=False,
       )
-      sources = []
-      for item in res.get("results", []):
-        sources.append({
-            "title": item.get("title", "Nguồn tin").strip(),
-            "url": item.get("url", "").strip(),
-            "snippet": item.get("content", "").strip(),
-            "content": item.get("content", "")[:12000],
-        })
+      sources = [
+          {
+              "title": item.get("title", "Nguồn tin").strip(),
+              "url": item.get("url", "").strip(),
+              "content": item.get("content", "")[:6000],
+          }
+          for item in res.get("results", [])
+      ]
       if sources:
-        return sources, "Tavily AI Search (Chuyên sâu)"
+        return sources, "Tavily Search"
     except Exception:
-      pass  # Nếu lỗi thì tự động nhảy xuống DuckDuckGo bên dưới
+      pass
 
-  # Phương án 2: Dự phòng bằng DuckDuckGo
+  # Dự phòng DuckDuckGo (lấy thẳng snippet để trả lời tức thì không chờ cào từng trang)
   results = DDGS().text(query.strip(), region="vn-vi", max_results=max_results)
-  sources, seen_urls = [], set()
+  sources = []
   for item in results or []:
     url = item.get("href") or item.get("url")
-    if not url:
-      continue
-    try:
-      url = validate_public_url(url)
-    except Exception:
-      continue
-    normalized = url.split("#", 1)[0]
-    if normalized in seen_urls:
-      continue
-    seen_urls.add(normalized)
     snippet = (item.get("body") or item.get("snippet") or "").strip()
-    try:
-      title, content = fetch_website_text(normalized)
+    if url and snippet:
       sources.append({
-          "title": title or item.get("title", "Nguồn web"),
-          "url": normalized,
-          "snippet": snippet,
-          "content": content[:10000],
+          "title": (item.get("title") or "Nguồn web").strip(),
+          "url": url,
+          "content": snippet,
       })
-    except Exception:
-      if snippet:
-        sources.append({
-            "title": (item.get("title") or "Nguồn web").strip(),
-            "url": normalized,
-            "snippet": snippet,
-            "content": snippet,
-        })
-    if len(sources) >= max_results:
-      break
-  return sources, "DuckDuckGo Search"
+  return sources, "DuckDuckGo"
 
 def format_sources_for_ai(sources: list[dict]) -> str:
-  blocks = []
-  for idx, s in enumerate(sources, start=1):
-    blocks.append(
-        f"[NGUỒN {idx}]\nTiêu đề: {s['title']}\nURL: {s['url']}\n"
-        f"Nội dung chi tiết: {s['content']}"
-    )
-  return "\n\n".join(blocks)
+  return "\n\n".join([
+      f"[NGUỒN {i}] {s['title']}\nURL: {s['url']}\nNội dung: {s['content']}"
+      for i, s in enumerate(sources, start=1)
+  ])
+
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V4.0", level=1)
-  doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
-  doc.add_paragraph("-" * 40)
+  doc.add_heading("Báo Cáo Từ Trợ Lý AI", level=1)
+  doc.add_paragraph(f"Thời gian: {get_vietnam_time_str()}")
   for line in content.split("\n"):
     if line.strip():
       doc.add_paragraph(line)
@@ -220,7 +192,6 @@ def execute_ai_python_code(
   chart_buffer = None
   plt.clf()
   plt.close("all")
-
   safe_globals = {
       "__builtins__": {
           "print": print,
@@ -247,7 +218,6 @@ def execute_ai_python_code(
       "plt": plt,
       "dfs": df_dict,
   }
-
   try:
     with contextlib.redirect_stdout(output_buffer):
       exec(code_str, safe_globals, {})
@@ -256,20 +226,16 @@ def execute_ai_python_code(
       plt.savefig(chart_buffer, format="png", bbox_inches="tight", dpi=150)
       chart_buffer.seek(0)
       plt.close("all")
-    result_text = output_buffer.getvalue().strip()
     return (
-        result_text or "(Code chạy thành công, không có dữ liệu in ra)",
+        output_buffer.getvalue().strip() or "(Đã chạy xong)",
         chart_buffer,
     )
   except Exception as exc:
-    return f"Lỗi thực thi Python: {exc}", None
-
-# -------------------- 4. CẤU HÌNH GIAO DIỆN --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V4.0", page_icon="👑", layout="wide")
-st.title(
-    "👑 Siêu Trợ Lý AI V4.0 (Hội Đồng Đa AI • Tavily Search • Chạy Python)"
-)
-st.caption(f"🕒 Thời gian hệ thống: **{get_vietnam_time_str()}**")
+    return f"Lỗi Python: {exc}", None
+# -------------------- 4. GIAO DIỆN CHÍNH --------------------
+st.set_page_config(page_title="Trợ Lý AI Phản Xạ Nhanh V5", page_icon="⚡", layout="wide")
+st.title("⚡ Trợ Lý AI Phản Xạ Nhanh (Hỏi Đâu Trả Lời Đó)")
+st.caption(f"🕒 {get_vietnam_time_str()}")
 
 if "messages" not in st.session_state:
   st.session_state.messages = []
@@ -284,40 +250,30 @@ if "long_term_memory" not in st.session_state:
 
 # -------------------- 5. SIDEBAR --------------------
 with st.sidebar:
-  st.header("⚙️ Trung Tâm Điều Khiển Đa AI")
+  st.header("⚡ Trung Tâm Điều Khiển")
 
-  # 1. Quản lý Gemini API Key
   if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"].strip():
     gemini_key = st.secrets["GEMINI_API_KEY"].strip()
-    st.success("🔒 Gemini API: Đã khóa an toàn")
-    if st.checkbox("Đổi Gemini Key tạm thời"):
-      custom_g = st.text_input("Nhập Gemini Key:", type="password")
+    st.success("🔒 Gemini API: Sẵn sàng")
+    if st.checkbox("Đổi Gemini Key"):
+      custom_g = st.text_input("Gemini Key mới:", type="password")
       if custom_g.strip():
         gemini_key = custom_g.strip()
   else:
     gemini_key = st.text_input("Nhập Gemini API Key:", type="password")
     if not gemini_key:
-      st.warning("⚠️ Vui lòng nhập Gemini API Key!")
+      st.warning("⚠️ Cần nhập Gemini API Key!")
       st.stop()
 
-  # 2. Quản lý Tavily Search Key & Groq Key (Tự động lấy từ Secrets)
   tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
   groq_key = st.secrets.get("GROQ_API_KEY", "").strip()
 
-  with st.expander("🔑 Trạng thái API Mở Rộng (Tavily & Groq)"):
-    if tavily_key:
-      st.success("✅ Tavily Search API: Đã kết nối")
-    else:
-      tavily_key = st.text_input(
-          "Nhập Tavily Key (tùy chọn):", type="password"
-      )
-    if groq_key:
-      st.success("✅ Groq Llama-3.3 API: Đã kết nối")
-    else:
-      groq_key = st.text_input("Nhập Groq Key (tùy chọn):", type="password")
+  with st.expander("🔑 Trạng thái API Tăng Tốc (Groq & Tavily)"):
+    st.write(f"- Tavily Search: {'✅ Đã nối' if tavily_key else '⚠️ Chưa có'}")
+    st.write(f"- Groq Siêu Tốc: {'✅ Đã nối' if groq_key else '⚠️ Chưa có'}")
 
   model_choice = st.selectbox(
-      "Mô hình Gemini ưu tiên:",
+      "Mô hình chính:",
       [
           "gemini-3.5-flash-lite",
           "gemini-3.5-flash",
@@ -328,36 +284,27 @@ with st.sidebar:
   )
 
   st.divider()
-  st.subheader("🧠 Nâng Cấp Trí Tuệ AI")
-  multi_ai_council = st.toggle(
-      "👑 Bật Hội Đồng Chuyên Gia Đa AI (Gemini + Llama 3.3)",
-      value=bool(groq_key),
-      help=(
-          "Cho cả Gemini và Llama 3.3 70B (Groq) cùng phân tích độc lập, sau"
-          " đó tổng hợp ra câu trả lời thông minh nhất."
-      ),
+  st.subheader("🚀 Chế Độ Hoạt Động")
+  deep_council_mode = st.toggle(
+      "👑 Chế độ Hội đồng Chuyên sâu (Chậm hơn, suy nghĩ 2 vòng)",
+      value=False,
+      help="Tắt để AI trả lời tức thì. Bật khi cần phân tích chiến lược phức tạp.",
   )
-  python_interpreter_mode = st.toggle(
-      "🐍 Bật Tự Chạy Code Python & Vẽ Biểu Đồ",
-      value=True,
-  )
-  auto_search_enabled = st.toggle(
-      "🌐 Bật Tự Động Tìm Kiếm Internet",
-      value=True,
-  )
+  auto_search_enabled = st.toggle("🌐 Tự động tra cứu tin tức mới", value=True)
+  python_interpreter_mode = st.toggle("🐍 Tự động tính toán & vẽ biểu đồ", value=True)
 
   st.divider()
-  st.subheader("🧬 Trí Nhớ Vĩnh Viễn (Xuất / Nhập)")
+  st.subheader("🧬 Trí Nhớ Cố Định")
   st.session_state.long_term_memory = st.text_area(
-      "Hồ sơ & Ghi nhớ cố định:",
+      "Ghi nhớ về bạn:",
       value=st.session_state.long_term_memory,
-      placeholder="Nhập thông tin cá nhân, sở thích, nguyên tắc làm việc...",
-      height=80,
+      placeholder="Tên, công việc, phong cách trả lời mong muốn...",
+      height=75,
   )
-  col_mem1, col_mem2 = st.columns(2)
-  with col_mem1:
+  col_m1, col_m2 = st.columns(2)
+  with col_m1:
     st.download_button(
-        label="💾 Lưu Trí Nhớ",
+        "💾 Lưu",
         data=json.dumps(
             {"memory": st.session_state.long_term_memory}, ensure_ascii=False
         ).encode("utf-8"),
@@ -365,40 +312,38 @@ with st.sidebar:
         mime="application/json",
         use_container_width=True,
     )
-  with col_mem2:
+  with col_m2:
     mem_file = st.file_uploader(
-        "Nạp Trí Nhớ", type=["json"], label_visibility="collapsed"
+        "Nạp", type=["json"], label_visibility="collapsed"
     )
-    if mem_file is not None:
+    if mem_file:
       try:
-        loaded_data = json.loads(mem_file.getvalue().decode("utf-8"))
-        if "memory" in loaded_data:
-          st.session_state.long_term_memory = loaded_data["memory"]
-          st.success("Đã khôi phục trí nhớ!")
+        st.session_state.long_term_memory = json.loads(
+            mem_file.getvalue().decode("utf-8")
+        ).get("memory", "")
+        st.success("Đã nạp!")
       except Exception:
-        st.error("File không hợp lệ.")
+        pass
 
-  with st.expander("🛠️ Luật chơi Giao tiếp (System Prompt)"):
+  with st.expander("🛠️ Luật chơi Giao tiếp"):
     system_prompt = st.text_area(
-        "Vai trò của AI:",
+        "Vai trò AI:",
         value=(
-            "Bạn là Siêu Trợ Lý AI cá nhân xuất sắc, tư duy chiến lược sắc bén"
-            " và giao tiếp chủ động như một cộng sự thực thụ.\n"
-            "QUY TẮC BẮT BUỘC:\n"
-            "1. Trả lời rõ ràng, có cấu trúc gạch đầu dòng, phân tích đa chiều"
-            " và gắn đường link URL cụ thể lấy từ dữ liệu Internet được cung"
-            " cấp (tuyệt đối không tự bịa tên báo).\n"
-            "2. Luôn kết thúc câu trả lời bằng mục '💡 Gợi ý & Câu hỏi mở"
-            " rộng:' để hỏi lại người dùng làm rõ nhu cầu và đề xuất 2–3 bước"
-            " hành động tiếp theo thiết thực."
+            "Bạn là Trợ lý AI thông minh, phản xạ cực nhanh, trả lời đi thẳng"
+            " vào trọng tâm, súc tích và sắc bén.\n"
+            "QUY TẮC:\n"
+            "1. Dùng gạch đầu dòng rõ ràng. Nếu có nguồn Internet, gắn link"
+            " URL cụ thể vào từng ý.\n"
+            "2. Cuối mỗi câu trả lời, luôn thêm mục ngắn '💡 Gợi ý tiếp theo:'"
+            " để hỏi lại làm rõ nhu cầu hoặc đề xuất 2 bước hành động tiếp theo."
         ),
-        height=160,
+        height=140,
     )
-# Vẫn nằm trong khối `with st.sidebar:` (thụt lề 2 dấu cách)
+
   st.divider()
-  st.subheader("📁 Nạp Tài Liệu, Bảng Tính & Ảnh")
+  st.subheader("📁 Nạp Tài Liệu & Ảnh")
   uploaded_files = st.file_uploader(
-      "Hỗ trợ Ảnh, Word, Excel, CSV, PDF, Code:",
+      "Ảnh, Word, Excel, CSV, PDF, Code:",
       type=[
           "png",
           "jpg",
@@ -424,16 +369,15 @@ with st.sidebar:
       fname = file.name.lower()
       try:
         if fname.endswith((".png", ".jpg", ".jpeg", ".webp")):
-          img = Image.open(file)
-          uploaded_images.append((file.name, img))
+          uploaded_images.append((file.name, Image.open(file)))
         elif fname.endswith(".pdf"):
           reader = PdfReader(file)
           text = "\n".join(page.extract_text() or "" for page in reader.pages)
-          doc_context += f"\n--- FILE PDF: {file.name} ---\n{text}\n"
+          doc_context += f"\n--- PDF: {file.name} ---\n{text}\n"
         elif fname.endswith(".docx"):
           doc = Document(file)
           text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-          doc_context += f"\n--- FILE WORD: {file.name} ---\n{text}\n"
+          doc_context += f"\n--- WORD: {file.name} ---\n{text}\n"
         elif fname.endswith(".xlsx"):
           excel_file = pd.ExcelFile(file)
           for sheet in excel_file.sheet_names:
@@ -441,291 +385,215 @@ with st.sidebar:
             key_name = f"{file.name}_{sheet}"
             dataframes_dict[key_name] = df
             doc_context += (
-                f"\n--- BẢNG EXCEL [{key_name}] (Cột: {list(df.columns)}, Số"
-                f" dòng: {len(df)}) ---\n{df.head(30).to_string()}\n"
+                f"\n--- EXCEL [{key_name}] ---\n{df.head(25).to_string()}\n"
             )
         elif fname.endswith(".csv"):
           df = pd.read_csv(file)
           dataframes_dict[file.name] = df
           doc_context += (
-              f"\n--- BẢNG CSV [{file.name}] (Cột: {list(df.columns)}, Số dòng:"
-              f" {len(df)}) ---\n{df.head(30).to_string()}\n"
+              f"\n--- CSV [{file.name}] ---\n{df.head(25).to_string()}\n"
           )
         else:
           text = file.getvalue().decode("utf-8", errors="ignore")
           doc_context += f"\n--- FILE: {file.name} ---\n{text}\n"
       except Exception as exc:
-        st.error(f"Lỗi đọc file {file.name}: {exc}")
+        st.error(f"Lỗi file {file.name}: {exc}")
 
     if doc_context:
-      st.success(f"📄 Đã nạp dữ liệu ({len(doc_context):,} ký tự)")
-    if dataframes_dict:
-      st.info(f"📊 Đã nạp {len(dataframes_dict)} bảng dữ liệu.")
+      st.success(f"📄 Đã nạp ({len(doc_context):,} ký tự)")
     if uploaded_images:
-      st.success(f"🖼️ Đã nạp {len(uploaded_images)} hình ảnh")
-      for img_name, img_obj in uploaded_images:
-        st.image(img_obj, caption=img_name, use_container_width=True)
+      st.success(f"🖼️ Đã nạp {len(uploaded_images)} ảnh")
 
   st.divider()
-  st.subheader("🌐 Đọc nhanh 1 Link Website")
-  website_url_input = st.text_input("Dán link:", placeholder="https://...")
-  col1, col2 = st.columns(2)
-  with col1:
-    if st.button("📖 Đọc link", use_container_width=True):
+  website_url_input = st.text_input("🌐 Đọc nhanh 1 Link:", placeholder="https://...")
+  c1, c2 = st.columns(2)
+  with c1:
+    if st.button("Đọc link", use_container_width=True):
       try:
-        with st.spinner("Đang đọc..."):
-          title, w_text = fetch_website_text(website_url_input)
+        title, w_text = fetch_website_text(website_url_input)
         st.session_state.website_context = w_text
         st.session_state.website_title = title
         st.session_state.website_url = website_url_input.strip()
         st.success(f"Đã đọc: {title}")
-      except Exception as exc:
-        st.error(f"Lỗi: {exc}")
-  with col2:
+      except Exception as e:
+        st.error(f"Lỗi: {e}")
+  with c2:
     if st.button("Xóa link", use_container_width=True):
       st.session_state.website_context = ""
-      st.session_state.website_title = ""
-      st.session_state.website_url = ""
 
-  if st.button("🗑️ Xóa lịch sử trò chuyện", use_container_width=True):
+  if st.button("🗑️ Xóa lịch sử chat", use_container_width=True):
     st.session_state.messages = []
     st.rerun()
-
-# -------------------- 6. HIỂN THỊ LỊCH SỬ & BIỂU ĐỒ --------------------
+# -------------------- 6. HIỂN THỊ LỊCH SỬ --------------------
 for idx, msg in enumerate(st.session_state.messages):
   with st.chat_message(msg["role"]):
     st.markdown(msg["content"])
     if msg.get("chart_bytes"):
-      st.image(msg["chart_bytes"], caption="Biểu đồ do AI tự lập trình vẽ")
+      st.image(msg["chart_bytes"], caption="Biểu đồ do AI vẽ")
     if msg["role"] == "assistant" and msg["content"]:
       col_dl1, col_dl2, _ = st.columns([1.6, 1.6, 4.8])
       with col_dl1:
         st.download_button(
-            label="📥 Tải file Word (.docx)",
+            "📥 Tải Word",
             data=create_word_file(msg["content"]),
-            file_name=f"sieu_tro_ly_ai_{idx}.docx",
+            file_name=f"tro_ly_ai_{idx}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            key=f"dl_docx_{idx}",
+            key=f"dl_w_{idx}",
         )
       with col_dl2:
         st.download_button(
-            label="📄 Tải file Text (.txt)",
+            "📄 Tải Text",
             data=msg["content"].encode("utf-8"),
-            file_name=f"sieu_tro_ly_ai_{idx}.txt",
+            file_name=f"tro_ly_ai_{idx}.txt",
             mime="text/plain",
-            key=f"dl_txt_{idx}",
+            key=f"dl_t_{idx}",
         )
-# -------------------- 7. XỬ LÝ CHAT HỘI ĐỒNG ĐA AI --------------------
-if user_input := st.chat_input(
-    "Hỏi bất cứ điều gì — Hội đồng Đa AI sẽ tra cứu, phân tích và phản biện..."
-):
+
+# -------------------- 7. XỬ LÝ PHẢN XẠ NHANH --------------------
+if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
   st.session_state.messages.append({"role": "user", "content": user_input})
   with st.chat_message("user"):
     st.markdown(user_input)
 
   client = genai.Client(api_key=gemini_key)
-  backup_models = [
-      model_choice,
-      "gemini-3.5-flash-lite",
-      "gemini-3.5-flash",
-      "gemini-3.6-flash",
-      "gemini-3.8-flash",
-  ]
-  models_to_try = list(dict.fromkeys(backup_models))
+  models_to_try = list(
+      dict.fromkeys([
+          model_choice,
+          "gemini-3.5-flash-lite",
+          "gemini-3.5-flash",
+          "gemini-3.6-flash",
+          "gemini-3.8-flash",
+      ])
+  )
 
-  # TẦNG 1: TÌM KIẾM CHUYÊN SÂU (TAVILY AI + DUCKDUCKGO)
+  # BƯỚC 1: BỘ ĐIỀU PHỐI SIÊU TỐC (CHỈ MẤT ~0.3 GIÂY ĐỂ QUYẾT ĐỊNH HÀNH ĐỘNG)
+  need_search = False
+  search_kw = user_input.strip()
+  need_python = False
+
+  if (auto_search_enabled or python_interpreter_mode) and not uploaded_images:
+    router_instruction = (
+        f"Thời gian: {get_vietnam_time_str()}. Câu hỏi: '{user_input}'.\n"
+        "Phân loại nhanh nhu cầu và trả về ĐÚNG định dạng JSON sau (không giải"
+        " thích thêm):\n"
+        '{"search": true/false, "keyword": "từ khóa tìm kiếm ngắn gọn nếu'
+        ' search=true", "python": true/false}\n'
+        "Quy tắc: search=true CHỈ KHI cần tin tức mới, giá cả, sự kiện thực"
+        " tế. python=true CHỈ KHI cần tính toán số liệu phức tạp, thống kê"
+        " bảng Excel/CSV hoặc vẽ biểu đồ."
+    )
+    router_raw = ""
+    # Ưu tiên dùng Groq Llama-3.1-8b-instant (phản xạ 0.3 giây) để phân loại
+    if groq_key:
+      try:
+        g_client = Groq(api_key=groq_key)
+        r_res = g_client.chat.completions.create(
+            model="llama-3.1-8b-instant",
+            messages=[{"role": "user", "content": router_instruction}],
+            temperature=0.0,
+            max_tokens=100,
+        )
+        router_raw = r_res.choices[0].message.content or ""
+      except Exception:
+        pass
+
+    # Dự phòng bằng Gemini Flash Lite nếu chưa có Groq
+    if not router_raw:
+      try:
+        r_res = client.models.generate_content(
+            model="gemini-3.5-flash-lite", contents=router_instruction
+        )
+        router_raw = r_res.text or ""
+      except Exception:
+        pass
+
+    # Đọc kết quả phân loại
+    try:
+      json_match = re.search(r"\{.*?\}", router_raw, re.DOTALL)
+      if json_match:
+        route_data = json.loads(json_match.group(0))
+        need_search = bool(route_data.get("search")) and auto_search_enabled
+        if route_data.get("keyword"):
+          search_kw = str(route_data["keyword"]).strip()
+        need_python = bool(route_data.get("python")) and python_interpreter_mode
+    except Exception:
+      pass
+
+  # BƯỚC 2: CHỈ CHẠY CÔNG CỤ KHI THỰC SỰ CẦN (KHÔNG CHẠY THỪA GÂY CHẬM)
   auto_sources_text = ""
   found_links_summary = ""
-  if auto_search_enabled:
-    with st.status(
-        "🌐 Tầng 1: Đang tra cứu thông tin thời gian thực...", expanded=True
-    ) as status:
-      search_keyword = user_input.strip()
-      for m_name in models_to_try:
-        try:
-          kw_prompt = (
-              f"Thời gian hiện tại: {get_vietnam_time_str()}.\n"
-              f"Câu hỏi: '{user_input}'\n"
-              "Viết lại thành 1 cụm từ khóa tìm kiếm tiếng Việt chuẩn chính tả"
-              " (tối đa 8 từ), chỉ trả về đúng từ khóa:"
-          )
-          kw_res = client.models.generate_content(
-              model=m_name, contents=kw_prompt
-          )
-          if kw_res.text and len(kw_res.text.strip()) > 2:
-            search_keyword = kw_res.text.strip().replace('"', "")
-            break
-        except Exception:
-          continue
+  if need_search:
+    with st.spinner(f"🔎 Đang tra cứu nhanh: '{search_kw}'..."):
+      sources, engine = fast_search_internet(
+          search_kw, tavily_key=tavily_key, max_results=4
+      )
+      if sources:
+        auto_sources_text = format_sources_for_ai(sources)
+        links = "\n".join([f"- [{s['title']}]({s['url']})" for s in sources])
+        found_links_summary = f"\n\n---\n**🌐 Nguồn ({engine}):**\n{links}"
 
-      status.update(label=f"🔎 Đang tìm kiếm: '{search_keyword}'...")
-      try:
-        found_sources, engine_used = smart_search_internet(
-            search_keyword, tavily_key=tavily_key, max_results=5
-        )
-        if found_sources:
-          auto_sources_text = format_sources_for_ai(found_sources)
-          links_list = "\n".join(
-              [f"- [{s['title']}]({s['url']})" for s in found_sources]
-          )
-          found_links_summary = (
-              f"\n\n---\n**🌐 Nguồn Internet ({engine_used} — từ khóa:"
-              f" '{search_keyword}'):**\n"
-              + links_list
-          )
-          status.update(
-              label=(
-                  f"✅ Đã đọc xong {len(found_sources)} nguồn từ {engine_used}!"
-              ),
-              state="complete",
-          )
-        else:
-          status.update(
-              label="⚠️ Không tìm thấy bài viết mới phù hợp.", state="complete"
-          )
-      except Exception as e:
-        status.update(label=f"⚠️ Lỗi tìm kiếm: {e}", state="complete")
-
-  # TẦNG 2: CHẠY CODE PYTHON TÍNH TOÁN & VẼ BIỂU ĐỒ
   python_exec_result = ""
   generated_chart_bytes = None
-  if python_interpreter_mode:
-    with st.status(
-        "🐍 Tầng 2: Kiểm tra tính toán số học & vẽ biểu đồ...", expanded=False
-    ) as py_status:
+  if need_python:
+    with st.spinner("🐍 Đang tính toán & xử lý dữ liệu..."):
       df_info = (
-          f"Các bảng dữ liệu trong `dfs`: {list(dataframes_dict.keys())}"
+          f"Bảng dữ liệu `dfs`: {list(dataframes_dict.keys())}"
           if dataframes_dict
-          else "Không có bảng dữ liệu."
+          else "Không có bảng."
       )
       coder_prompt = (
-          f"Câu hỏi: '{user_input}' | Bảng dữ liệu: {df_info}\n"
-          "Nếu cần tính toán phức tạp, thống kê Excel/CSV hoặc vẽ biểu đồ, viết"
-          " code Python hoàn chỉnh (chỉ dùng `print()` và `plt`, không dùng"
-          " `plt.show()`). Nếu không cần, trả về đúng chữ: NO_CODE"
+          f"Câu hỏi: '{user_input}' | {df_info}. Viết code Python ngắn gọn"
+          " (dùng `print()` xuất số liệu và `plt` vẽ biểu đồ, không"
+          " `plt.show()`):"
       )
-      raw_code = ""
-      for m_name in models_to_try:
-        try:
-          code_res = client.models.generate_content(
-              model=m_name, contents=coder_prompt
-          )
-          raw_code = (code_res.text or "").strip()
-          if raw_code:
-            break
-        except Exception:
-          continue
-
-      if raw_code and "NO_CODE" not in raw_code.upper():
-        match = re.search(r"```(?:python)?\n(.*?)```", raw_code, re.DOTALL)
-        clean_code = match.group(1).strip() if match else raw_code
-        out_text, chart_buf = execute_ai_python_code(clean_code, dataframes_dict)
-        python_exec_result = (
-            f"Code Python:\n```python\n{clean_code}\n```\nKết quả:\n{out_text}"
+      try:
+        c_res = client.models.generate_content(
+            model="gemini-3.5-flash-lite", contents=coder_prompt
         )
+        raw_c = (c_res.text or "").strip()
+        match = re.search(r"```(?:python)?\n(.*?)```", raw_c, re.DOTALL)
+        clean_c = match.group(1).strip() if match else raw_c
+        out_txt, chart_buf = execute_ai_python_code(clean_c, dataframes_dict)
+        python_exec_result = f"Kết quả tính toán thực tế:\n{out_txt}"
         if chart_buf:
           generated_chart_bytes = chart_buf.getvalue()
-        py_status.update(
-            label="✅ Đã tính toán xong bằng Python!", state="complete"
-        )
-      else:
-        py_status.update(label="💡 Không cần chạy code.", state="complete")
+      except Exception:
+        pass
 
-  # TỔNG HỢP DỮ LIỆU
+  # BƯỚC 3: TỔNG HỢP NGỮ CẢNH & TRẢ LỜI TỨC THÌ
   full_instruction = (
-      f"{system_prompt}\n\n"
-      f"--- THỜI GIAN THỰC ---\nHiện tại là: {get_vietnam_time_str()}.\n"
+      f"{system_prompt}\nThời gian hiện tại: {get_vietnam_time_str()}.\n"
   )
   if st.session_state.long_term_memory.strip():
-    full_instruction += (
-        "\n--- TRÍ NHỚ VĨNH VIỄN ---\n"
-        + st.session_state.long_term_memory.strip()
-        + "\n"
-    )
+    full_instruction += f"Ghi nhớ: {st.session_state.long_term_memory.strip()}\n"
   if doc_context:
-    full_instruction += (
-        "\n--- TÀI LIỆU ĐÍNH KÈM ---\n" + doc_context[:100000] + "\n"
-    )
+    full_instruction += f"Tài liệu:\n{doc_context[:80000]}\n"
   if st.session_state.website_context:
-    full_instruction += (
-        f"\n--- WEBSITE ĐANG ĐỌC ({st.session_state.website_url}) ---\n"
-        + st.session_state.website_context
-        + "\n"
-    )
+    full_instruction += f"Website:\n{st.session_state.website_context}\n"
   if auto_sources_text:
-    full_instruction += (
-        "\n--- DỮ LIỆU TÌM KIẾM INTERNET ---\n"
-        "Tổng hợp chi tiết thông tin mới nhất từ các nguồn dưới đây và gắn"
-        " link URL cụ thể vào từng mục:\n"
-        + auto_sources_text
-    )
+    full_instruction += f"Dữ liệu Internet:\n{auto_sources_text}\n"
   if python_exec_result:
-    full_instruction += (
-        "\n--- KẾT QUẢ TÍNH TOÁN PYTHON ---\n" + python_exec_result
-    )
+    full_instruction += f"Số liệu Python:\n{python_exec_result}\n"
 
-  # TẦNG 3: HỘI ĐỒNG CHUYÊN GIA ĐA AI (LLAMA 3.3 PHẢN BIỆN + GEMINI TỔNG HỢP)
-  llama_opinion = ""
-  # TẦNG 3: HỘI ĐỒNG CHUYÊN GIA ĐA AI (GROQ TỰ XOAY VÒNG MODEL + GIỚI HẠN TOKEN AN TOÀN)
-  llama_opinion = ""
-  if multi_ai_council and groq_key:
-    with st.status(
-        "👑 Tầng 3: Hội đồng Đa AI đang họp bàn (Chuyên gia Groq phân tích"
-        " chéo)...",
-        expanded=False,
-    ) as council_status:
-      groq_client = Groq(api_key=groq_key)
-      # Danh sách các model Groq miễn phí tự động dự phòng cho nhau
-      groq_models = [
-          "llama-3.3-70b-versatile",
-          "llama-3.1-8b-instant",
-          "meta-llama/llama-4-scout-17b-16e-instruct",
-          "qwen/qwen3-32b",
-          "gemma2-9b-it",
-      ]
-
-      # Rút gọn ngữ cảnh dưới 7.500 ký tự để không bao giờ vượt giới hạn gói miễn phí của Groq
-      safe_groq_context = full_instruction[:7500]
-      groq_success = False
-      last_groq_err = ""
-
-      for g_model in groq_models:
-        try:
-          groq_res = groq_client.chat.completions.create(
-              model=g_model,
-              messages=[
-                  {"role": "system", "content": safe_groq_context},
-                  {"role": "user", "content": user_input},
-              ],
-              temperature=0.4,
-              max_tokens=1200,
-          )
-          llama_opinion = groq_res.choices[0].message.content or ""
-          if llama_opinion:
-            full_instruction += (
-                "\n\n--- GÓC NHÌN PHẢN BIỆN TỪ CHUYÊN GIA HỘI ĐỒNG"
-                f" ({g_model}) ---\n"
-                "Hãy đối chiếu góc nhìn dưới đây với dữ liệu của bạn, chắt lọc"
-                " những ý sắc bén nhất và loại bỏ sai sót để viết ra câu trả"
-                " lời hoàn hảo nhất cho người dùng:\n"
-                + llama_opinion
-            )
-            council_status.update(
-                label=f"✅ Chuyên gia Groq ({g_model}) đã hoàn tất phân tích chéo!",
-                state="complete",
-            )
-            groq_success = True
-            break
-        except Exception as exc:
-          last_groq_err = str(exc)
-          continue
-
-      if not groq_success:
-        council_status.update(
-            label=f"⚠️ Hội đồng Groq tạm vắng ({last_groq_err[:120]}), Gemini tự chủ trì.",
-            state="complete",
+  # Chỉ kích hoạt Hội đồng Đa AI nếu người dùng bật công tắc Chuyên sâu
+  if deep_council_mode and groq_key:
+    with st.spinner("👑 Hội đồng Đa AI đang hội ý chuyên sâu..."):
+      try:
+        g_client = Groq(api_key=groq_key)
+        g_res = g_client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[
+                {"role": "system", "content": full_instruction[:7500]},
+                {"role": "user", "content": user_input},
+            ],
+            temperature=0.4,
+            max_tokens=1200,
         )
-      
+        opinion = g_res.choices[0].message.content or ""
+        if opinion:
+          full_instruction += f"\nPhân tích chéo từ Llama 3.3:\n{opinion}\n"
+      except Exception:
+        pass
 
   chat_history = []
   for i, message in enumerate(st.session_state.messages):
@@ -746,12 +614,10 @@ if user_input := st.chat_input(
         )
     chat_history.append(types.Content(role=role, parts=parts))
 
-  # XUẤT KẾT QUẢ CUỐI CÙNG (XOAY VÒNG MODEL CHỐNG LỖI 503/429)
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
     success = False
-    last_error = ""
 
     for current_model in models_to_try:
       try:
@@ -774,12 +640,7 @@ if user_input := st.chat_input(
         response_placeholder.markdown(final_text)
 
         if generated_chart_bytes:
-          st.image(
-              generated_chart_bytes, caption="Biểu đồ do AI tự lập trình vẽ"
-          )
-
-        if current_model != model_choice:
-          st.caption(f"⚡ Đã tự động dùng model dự phòng: **{current_model}**")
+          st.image(generated_chart_bytes, caption="Biểu đồ do AI vẽ")
 
         st.session_state.messages.append({
             "role": "assistant",
@@ -790,25 +651,13 @@ if user_input := st.chat_input(
         st.rerun()
 
       except Exception as exc:
-        last_error = str(exc)
         if any(
-            err in last_error
-            for err in [
-                "429",
-                "RESOURCE_EXHAUSTED",
-                "404",
-                "503",
-                "UNAVAILABLE",
-                "500",
-            ]
+            err in str(exc)
+            for err in ["429", "RESOURCE_EXHAUSTED", "404", "503", "UNAVAILABLE", "500"]
         ):
           continue
-        else:
-          st.error(f"Lỗi hệ thống: {exc}")
-          break
+        st.error(f"Lỗi: {exc}")
+        break
 
     if not success:
-      st.error(
-          "⚠️ Các máy chủ AI miễn phí hiện đang quá tải tạm thời. Bạn hãy thử"
-          " lại sau 1–2 phút nhé!"
-      )
+      st.error("⚠️ Máy chủ AI đang quá tải tạm thời, vui lòng thử lại sau ít phút!")
