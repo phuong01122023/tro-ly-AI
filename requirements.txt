@@ -16,3 +16,5 @@ huggingface_hub
 ezdxf
 youtube-transcript-api
 edge-tts
+pdfplumber
+moviepy
