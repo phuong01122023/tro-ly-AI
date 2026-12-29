@@ -12,3 +12,4 @@ matplotlib
 tavily-python
 groq
 openai
+huggingface_hub
