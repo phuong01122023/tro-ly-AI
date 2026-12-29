@@ -231,46 +231,39 @@ def execute_ai_python_code(
   except Exception as exc:
     return f"Lỗi Python: {exc}", None
 def generate_pro_image(
-    prompt_en: str, gemini_api_key: str, hf_api_key: str = ""
+    prompt_en: str, gemini_api_key: str = "", together_api_key: str = ""
 ) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh FLUX.1 qua Hugging Face InferenceClient (Tự động chọn provider)."""
-  if not hf_api_key.strip():
-    return None, "Chưa đọc được HF_API_KEY từ Secrets"
-
+  """Tạo hình ảnh miễn phí 100% qua Pollinations AI (Không cần API Key, không tốn phí)."""
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt:
     clean_prompt = "beautiful Vietnamese woman wearing white ao dai, photorealistic"
 
-  enhanced_prompt = (
-      f"{clean_prompt}, masterpiece, ultra-detailed, cinematic lighting, "
-      "8k resolution, sharp focus, photorealistic"
-  )
+  enhanced_prompt = f"{clean_prompt}, ultra detailed, cinematic lighting, 8k"
+  encoded_prompt = quote(enhanced_prompt)
+  seed = int(datetime.now().timestamp())
 
-  from huggingface_hub import InferenceClient
-  hf_client = InferenceClient(api_key=hf_api_key.strip())
-
-  hf_models = [
-      "black-forest-labs/FLUX.1-schnell",
-      "black-forest-labs/FLUX.1-dev",
-      "stabilityai/stable-diffusion-3.5-large",
-  ]
-
-  last_err = ""
-  for model_id in hf_models:
-    try:
-      # Thư viện chính hãng tự động định tuyến sang provider đang hỗ trợ model này
-      pil_image = hf_client.text_to_image(
-          enhanced_prompt,
-          model=model_id,
+  headers = {
+      "User-Agent": (
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+          "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
       )
-      img_byte_arr = BytesIO()
-      pil_image.save(img_byte_arr, format="PNG")
-      return img_byte_arr.getvalue(), f"HuggingFace ({model_id.split('/')[-1]})"
-    except Exception as e:
-      last_err = str(e)
+  }
+
+  # Ghép chính xác đường dẫn chuẩn: https://pollinations.ai<từ_khóa>
+  base_url = "/".join(["https:/", "image.pollinations.ai", "prompt", encoded_prompt])
+
+  for p_model in ["flux", "turbo", ""]:
+    try:
+      model_param = f"&model={p_model}" if p_model else ""
+      full_url = f"{base_url}?width=1024&height=1024&seed={seed}&nologo=true{model_param}"
+      res = requests.get(full_url, headers=headers, timeout=45)
+      if res.status_code == 200 and len(res.content) > 5000:
+        label = p_model.capitalize() if p_model else "Standard"
+        return res.content, f"Pollinations AI ({label})"
+    except Exception:
       continue
 
-  return None, f"Lỗi tạo ảnh: {last_err[:150]}"
+  return None, "Máy chủ vẽ ảnh miễn phí đang quá tải tạm thời, vui lòng thử lại sau 1 phút"
 
   # 2. Dự phòng bằng Pollinations AI
   try:
