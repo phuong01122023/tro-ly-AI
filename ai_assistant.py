@@ -75,7 +75,7 @@ def validate_public_url(url: str) -> str:
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; TurboAIAssistant/7.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/8.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -125,45 +125,59 @@ def fetch_website_text(url: str) -> tuple[str, str]:
         raise ValueError("Trang web trống.")
       return title or current_url, page_text[:35000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
-# -------------------- 3. TÌM KIẾM, XUẤT WORD, PYTHON & TẠO ẢNH ĐẲNG CẤP CAO --------------------
-def fast_search_internet(
-    query: str, tavily_key: str = "", max_results: int = 4
+# -------------------- 3. TÌM KIẾM ĐA CHIỀU, PYTHON, WORD & VẼ ẢNH --------------------
+def deep_multi_search(
+    queries: list[str], tavily_key: str = "", max_per_query: int = 3
 ) -> tuple[list[dict], str]:
-  if not query.strip():
+  """Tìm kiếm đa chiều qua nhiều từ khóa độc lập, loại bỏ trùng lặp."""
+  valid_queries = [q.strip() for q in queries if q and q.strip()][:2]
+  if not valid_queries:
     return [], ""
+
+  all_sources = []
+  seen_urls = set()
+  engine_name = "DuckDuckGo"
+
   if tavily_key.strip():
     try:
       tavily = TavilyClient(api_key=tavily_key.strip())
-      res = tavily.search(
-          query=query.strip(),
-          search_depth="advanced",
-          max_results=max_results,
-      )
-      sources = [
-          {
-              "title": item.get("title", "Nguồn tin").strip(),
-              "url": item.get("url", "").strip(),
-              "content": item.get("content", "")[:1800],
-          }
-          for item in res.get("results", [])
-      ]
-      if sources:
-        return sources, "Tavily Search"
+      for q in valid_queries:
+        res = tavily.search(
+            query=q,
+            search_depth="advanced",
+            max_results=max_per_query,
+        )
+        for item in res.get("results", []):
+          url = item.get("url", "").strip()
+          if url and url not in seen_urls:
+            seen_urls.add(url)
+            all_sources.append({
+                "title": item.get("title", "Nguồn tin").strip(),
+                "url": url,
+                "content": item.get("content", "")[:1600],
+            })
+      if all_sources:
+        return all_sources, "Tavily Deep Search"
     except Exception:
       pass
 
-  results = DDGS().text(query.strip(), region="vn-vi", max_results=max_results)
-  sources = []
-  for item in results or []:
-    url = item.get("href") or item.get("url")
-    snippet = (item.get("body") or item.get("snippet") or "").strip()
-    if url and snippet:
-      sources.append({
-          "title": (item.get("title") or "Nguồn web").strip(),
-          "url": url,
-          "content": snippet,
-      })
-  return sources, "DuckDuckGo"
+  for q in valid_queries:
+    try:
+      results = DDGS().text(q, region="vn-vi", max_results=max_per_query)
+      for item in results or []:
+        url = item.get("href") or item.get("url")
+        snippet = (item.get("body") or item.get("snippet") or "").strip()
+        if url and snippet and url not in seen_urls:
+          seen_urls.add(url)
+          all_sources.append({
+              "title": (item.get("title") or "Nguồn web").strip(),
+              "url": url,
+              "content": snippet,
+          })
+    except Exception:
+      continue
+
+  return all_sources, engine_name
 
 def format_sources_for_ai(sources: list[dict]) -> str:
   return "\n\n".join([
@@ -173,8 +187,9 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Trợ Lý AI", level=1)
-  doc.add_paragraph(f"Thời gian: {get_vietnam_time_str()}")
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V8.0", level=1)
+  doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
+  doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
     if line.strip():
       doc.add_paragraph(line)
@@ -230,71 +245,46 @@ def execute_ai_python_code(
     )
   except Exception as exc:
     return f"Lỗi Python: {exc}", None
-def generate_pro_image(
-    prompt_en: str, gemini_api_key: str = "", together_api_key: str = ""
-) -> tuple[bytes | None, str]:
-  """Tạo ảnh chụp chân thực như người thật (Tắt hiệu ứng làm mịn búp bê)."""
+
+def generate_pro_image(prompt_en: str) -> tuple[bytes | None, str]:
+  """Tạo hình ảnh miễn phí 100% qua Pollinations AI."""
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt or any(ord(c) > 127 for c in clean_prompt):
     clean_prompt = (
-        "candid street portrait of a real Vietnamese woman wearing a white ao"
-        " dai, natural daylight, authentic facial expression, Hanoi street"
-        " background"
+        "candid natural photograph of a graceful Vietnamese woman in white ao"
+        " dai, soft sunlight, realistic photography"
     )
-
-  # Dùng từ khóa nhiếp ảnh báo chí/đời thực, loại bỏ hoàn toàn chữ '8k, hyperrealistic' gây hiệu ứng 3D
   enhanced_prompt = (
-      f"raw candid photograph of {clean_prompt}, shot on Leica M11, 50mm"
-      " Summilux lens, natural skin texture with visible pores, unretouched"
-      " real life photo, natural sunlight, documentary photography style"
+      f"raw candid photograph of {clean_prompt}, natural lighting, 50mm lens,"
+      " realistic texture, sharp focus"
   )
   encoded_prompt = quote(enhanced_prompt)
   seed = int(datetime.now().timestamp())
-
   headers = {
       "User-Agent": (
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
           " (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
       )
   }
-
   base_url = "/".join(
       ["https:/", "image.pollinations.ai", "prompt", encoded_prompt]
   )
-
-  # Tắt 'enhance=true' và dùng 'flux-realism' (mô hình chuyên chụp người thật)
-  for p_model in ["flux-realism", "flux"]:
+  for p_model in ["flux-realism", "flux", ""]:
     try:
+      m_param = f"&model={p_model}" if p_model else ""
       full_url = (
-          f"{base_url}?model={p_model}&width=1024&height=1024"
-          f"&seed={seed}&nologo=true"
+          f"{base_url}?width=1024&height=1024&seed={seed}&nologo=true{m_param}"
       )
-      res = requests.get(full_url, headers=headers, timeout=60)
-      if res.status_code == 200 and len(res.content) > 15000:
-        return res.content, f"Ảnh Thực Tế ({p_model})"
+      res = requests.get(full_url, headers=headers, timeout=45)
+      if res.status_code == 200 and len(res.content) > 10000:
+        label = p_model if p_model else "Standard"
+        return res.content, f"Pollinations ({label})"
     except Exception:
       continue
-
-  return (
-      None,
-      "Máy chủ vẽ ảnh đang bận, bạn hãy thử bấm gửi lại sau 30 giây!",
-  )
-  # 2. Dự phòng bằng Pollinations AI
-  try:
-    encoded_prompt = quote(enhanced_prompt)
-    seed = int(datetime.now().timestamp())
-    img_url = f"https://pollinations.ai{encoded_prompt}?width=1024&height=1024&seed={seed}&nologo=true"
-    res = requests.get(img_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=45)
-    if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
-      return res.content, "Pollinations AI"
-  except Exception:
-    pass
-
-  return None, "Chưa cấu hình HF_API_KEY hoặc máy chủ ảnh đang quá tải"
-
+  return None, "Máy chủ vẽ ảnh miễn phí đang bận tạm thời"
 # -------------------- 4. GIAO DIỆN CHÍNH --------------------
-st.set_page_config(page_title="Trợ Lý AI Toàn Năng V7.0", page_icon="🎨", layout="wide")
-st.title("🎨 Trợ Lý AI Toàn Năng V7.0 (Siêu Tốc • Vẽ Ảnh Imagen 3 • Tự Học)")
+st.set_page_config(page_title="Siêu Trợ Lý AI V8.0", page_icon="🧠", layout="wide")
+st.title("🧠 Siêu Trợ Lý AI Đỉnh Cao V8.0 (Đa Chuyên Gia • Nghiên Cứu Sâu)")
 st.caption(f"🕒 {get_vietnam_time_str()}")
 
 if "messages" not in st.session_state:
@@ -310,11 +300,11 @@ if "long_term_memory" not in st.session_state:
 
 # -------------------- 5. SIDEBAR --------------------
 with st.sidebar:
-  st.header("🚀 Trung Tâm Điều Khiển")
+  st.header("🎛️ Trung Tâm Chỉ Huy V8.0")
 
   if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"].strip():
     gemini_key = st.secrets["GEMINI_API_KEY"].strip()
-    st.success("🔒 Gemini & Imagen 3: Sẵn sàng")
+    st.success("🔒 Hệ thống API: Đã khóa an toàn")
     if st.checkbox("Đổi Gemini Key"):
       custom_g = st.text_input("Gemini Key mới:", type="password")
       if custom_g.strip():
@@ -327,43 +317,65 @@ with st.sidebar:
 
   groq_key = st.secrets.get("GROQ_API_KEY", "").strip()
   tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
-  openai_key = st.secrets.get("OPENAI_API_KEY", "").strip()
-  hf_key = st.secrets.get("HF_API_KEY", "").strip()
 
-
-  with st.expander("🔑 Trạng thái Kết Nối API", expanded=False):
-    st.write(f"- Groq Siêu Tốc: {'✅ Đã nối' if groq_key else '⚠️ Chưa có'}")
-    st.write(f"- Tavily Search: {'✅ Đã nối' if tavily_key else '⚠️ Chưa có'}")
-    st.write(f"- Vẽ ảnh Imagen 3 / Flux: ✅ Sẵn sàng")
-    st.write(f"- ChatGPT (OpenAI): {'✅ Đã nối' if openai_key else '⚠️ Chưa nạp tiền'}")
+  # MENU CHỌN NHANH VAI TRÒ CHUYÊN GIA
+  expert_personas = {
+      "🌟 Trợ lý Toàn năng (Tư duy chiến lược)": (
+          "Bạn là Siêu Trợ Lý AI cá nhân xuất sắc, tư duy logic sắc bén và"
+          " giao tiếp chủ động. Trả lời đi thẳng vào trọng tâm bằng gạch đầu"
+          " dòng rõ ràng."
+      ),
+      "⚖️ Chuyên gia Pháp lý & Hợp đồng": (
+          "Bạn là Luật sư & Chuyên gia Pháp lý cấp cao tại Việt Nam. Luôn phân"
+          " tích dựa trên quy định pháp luật hiện hành, chỉ rõ rủi ro pháp lý,"
+          " điều khoản bất lợi và đề xuất phương án bảo vệ quyền lợi chặt chẽ."
+      ),
+      "📈 Chuyên gia Tài chính & Đầu tư": (
+          "Bạn là Chuyên gia Phân tích Tài chính & Kinh tế vĩ mô. Luôn dùng"
+          " số liệu định lượng, phân tích rủi ro/lợi nhuận, cơ cấu dòng tiền và"
+          " đưa ra kịch bản hành động thực tế."
+      ),
+      "✍️ Thư ký Soạn thảo Văn bản": (
+          "Bạn là Thư ký Điều hành chuyên nghiệp. Viết email, công văn, báo"
+          " cáo, bài phát biểu với văn phong chuẩn mực, mạch lạc, giàu sức"
+          " thuyết phục và sẵn sàng để gửi đi ngay."
+      ),
+      "💻 Kỹ sư Lập trình & Dữ liệu": (
+          "Bạn là Kỹ sư Phần mềm & Khoa học Dữ liệu cao cấp. Viết code tối"
+          " ưu, sạch lỗi, giải thích rõ kiến trúc và luôn tự chạy Python kiểm"
+          " chứng số liệu khi cần."
+      ),
+  }
+  selected_role = st.selectbox(
+      "Chọn Vai trò Chuyên gia:", list(expert_personas.keys()), index=0
+  )
 
   model_options = [
       "groq-llama-3.3-70b (Siêu tốc & Miễn phí)",
       "gemini-3.5-flash-lite",
       "gemini-3.5-flash",
       "gemini-3.6-flash",
-      "gpt-4o-mini (ChatGPT - Cần nạp tiền)",
   ]
   model_choice = st.selectbox(
-      "Bộ não AI ưu tiên:",
-      model_options,
-      index=0 if groq_key else 1,
+      "Bộ não xử lý ưu tiên:", model_options, index=0 if groq_key else 1
   )
 
   st.divider()
-  st.subheader("🧠 Trí Thông Minh Chủ Động")
-  auto_learn_memory = st.toggle("🧬 Tự động học & ghi nhớ thông tin", value=True)
-  auto_search_enabled = st.toggle("🌐 Tự động tra cứu tin tức mới", value=True)
-  python_interpreter_mode = st.toggle("🐍 Tự động tính toán & vẽ biểu đồ", value=True)
-  image_gen_enabled = st.toggle("🎨 Tự động vẽ hình ảnh nghệ thuật", value=True)
+  st.subheader("⚡ Năng Lực Tự Động")
+  auto_search_enabled = st.toggle("🌐 Nghiên cứu đa chiều Internet", value=True)
+  python_interpreter_mode = st.toggle(
+      "🐍 Tự tính toán Python & biểu đồ", value=True
+  )
+  auto_learn_memory = st.toggle("🧬 Tự động học trí nhớ về bạn", value=True)
+  image_gen_enabled = st.toggle("🎨 Vẽ ảnh minh họa miễn phí", value=True)
 
   st.divider()
   st.subheader("📝 Hồ Sơ & Trí Nhớ Cố Định")
   st.session_state.long_term_memory = st.text_area(
-      "Những điều AI đã nhớ về bạn:",
+      "AI tự động ghi nhớ về bạn:",
       value=st.session_state.long_term_memory,
-      placeholder="AI sẽ tự điền vào đây hoặc bạn có thể nhập trực tiếp...",
-      height=85,
+      placeholder="Tên, nghề nghiệp, sở thích, nguyên tắc làm việc...",
+      height=80,
   )
   col_m1, col_m2 = st.columns(2)
   with col_m1:
@@ -388,21 +400,6 @@ with st.sidebar:
         st.success("Đã nạp!")
       except Exception:
         pass
-
-  with st.expander("🛠️ Luật chơi Giao tiếp"):
-    system_prompt = st.text_area(
-        "Vai trò AI:",
-        value=(
-            "Bạn là Trợ lý AI thông minh sắc sảo, phản xạ cực nhanh, trả lời đi"
-            " thẳng vào trọng tâm và súc tích.\n"
-            "QUY TẮC:\n"
-            "1. Dùng gạch đầu dòng rõ ràng, ngắn gọn. Nếu có dữ liệu Internet,"
-            " gắn link URL cụ thể vào từng ý.\n"
-            "2. Cuối mỗi câu trả lời, luôn thêm mục ngắn '💡 Gợi ý tiếp theo:'"
-            " để hỏi lại làm rõ nhu cầu hoặc đề xuất 2 bước tiếp theo thiết thực."
-        ),
-        height=135,
-    )
 
   st.divider()
   st.subheader("📁 Nạp Tài Liệu & Ảnh")
@@ -522,8 +519,8 @@ for idx, msg in enumerate(st.session_state.messages):
             key=f"dl_t_{idx}",
         )
 
-# -------------------- 7. XỬ LÝ PHẢN XẠ TURBO & TẠO ẢNH --------------------
-if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc yêu cầu vẽ ảnh..."):
+# -------------------- 7. XỬ LÝ THÔNG MINH V8.0 --------------------
+if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
   st.session_state.messages.append({"role": "user", "content": user_input})
   with st.chat_message("user"):
     st.markdown(user_input)
@@ -536,9 +533,9 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
       "gemini-3.8-flash",
   ]
 
-  # BƯỚC 1: BỘ ĐIỀU PHỐI 0.2 GIÂY
+  # BƯỚC 1: BỘ ĐIỀU PHỐI ĐA NHIỆM 0.2 GIÂY
   need_search = False
-  search_kw = user_input.strip()
+  search_queries = [user_input.strip()]
   need_python = False
   need_draw = False
   image_prompt_en = ""
@@ -547,19 +544,19 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
     router_prompt = (
         f"Thời gian: {get_vietnam_time_str()}.\n"
         f"Trí nhớ hiện có: '{st.session_state.long_term_memory}'\n"
-        f"Câu nói mới của người dùng: '{user_input}'\n"
+        f"Câu nói mới: '{user_input}'\n"
         "Trả về ĐÚNG JSON sau (không giải thích):\n"
-        '{"search": true/false, "keyword": "từ khóa tìm kiếm nếu search=true",'
-        ' "python": true/false, "draw": true/false, "image_prompt": "mô tả chi'
-        ' tiết bức ảnh bằng tiếng Anh nếu draw=true", "new_fact": "thông tin cá'
-        ' nhân/sở thích mới rút ra (để rỗng nếu không có)"}\n'
+        '{"search": true/false, "queries": ["từ khóa 1", "từ khóa 2"],'
+        ' "python": true/false, "draw": true/false, "image_prompt": "mô tả'
+        ' nhiếp ảnh tiếng Anh chi tiết nếu draw=true", "new_fact": "thông tin'
+        ' cá nhân/sở thích mới (để rỗng nếu không có)"}\n'
         "Quy tắc:\n"
-        "- search=true KHI hỏi tin tức mới, số lượng, giá cả, lãnh đạo, sự"
-        " kiện thực tế.\n"
+        "- search=true KHI hỏi tin tức mới, số lượng, giá cả, lãnh đạo, quy"
+        " định pháp luật, sự kiện thực tế. Tạo 2 từ khóa tìm kiếm khác góc"
+        " nhìn (kèm năm 2025/2026 nếu cần).\n"
         "- python=true KHI tính toán số học phức tạp, thống kê Excel/CSV hoặc"
-        " vẽ biểu đồ dữ liệu.\n"
-        "- draw=true KHI người dùng yêu cầu vẽ tranh, tạo hình ảnh, thiết kế"
-        " poster/logo/minh họa."
+        " vẽ biểu đồ.\n"
+        "- draw=true KHI yêu cầu vẽ tranh, tạo hình ảnh minh họa."
     )
     router_raw = ""
     if groq_key:
@@ -569,7 +566,7 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
             model="llama-3.1-8b-instant",
             messages=[{"role": "user", "content": router_prompt}],
             temperature=0.0,
-            max_tokens=200,
+            max_tokens=220,
         )
         router_raw = r_res.choices[0].message.content or ""
       except Exception:
@@ -589,8 +586,8 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
       if json_match:
         r_data = json.loads(json_match.group(0))
         need_search = bool(r_data.get("search")) and auto_search_enabled
-        if r_data.get("keyword"):
-          search_kw = str(r_data["keyword"]).strip()
+        if isinstance(r_data.get("queries"), list) and r_data["queries"]:
+          search_queries = [str(q).strip() for q in r_data["queries"] if q]
         need_python = bool(r_data.get("python")) and python_interpreter_mode
         need_draw = bool(r_data.get("draw")) and image_gen_enabled
         image_prompt_en = str(r_data.get("image_prompt", "")).strip()
@@ -601,28 +598,43 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
             st.session_state.long_term_memory += f"{sep}{new_fact}"
     except Exception:
       pass
-    if image_gen_enabled and (
+
+  # Bắt dính yêu cầu vẽ ảnh tiếng Việt nếu Router bỏ sót
+  if image_gen_enabled and (
       user_input.strip().lower().startswith(("vẽ", "tạo ảnh", "tạo hình", "hãy vẽ"))
       or any(kw in user_input.lower() for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh"])
   ):
-      need_draw = True
-      if not image_prompt_en:
-          image_prompt_en = user_input
+    need_draw = True
+    if not image_prompt_en or any(ord(c) > 127 for c in image_prompt_en):
+      try:
+        t_res = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=(
+                f"Dịch yêu cầu vẽ ảnh sau sang mô tả nhiếp ảnh tiếng Anh ngắn"
+                f" gọn, chân thực: '{user_input}'. Chỉ trả về tiếng Anh."
+            ),
+        )
+        if t_res.text:
+          image_prompt_en = t_res.text.strip()
+      except Exception:
+        pass
 
   # BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG
   auto_sources_text = ""
   found_links_summary = ""
   if need_search:
-    if "2025" not in search_kw and "2026" not in search_kw:
-      search_kw = f"{search_kw} mới nhất 2026"
-    with st.spinner(f"🔎 Đang tra cứu: '{search_kw}'..."):
-      sources, engine = fast_search_internet(
-          search_kw, tavily_key=tavily_key, max_results=4
+    with st.spinner(
+        f"🔎 Đang nghiên cứu đa chiều: {', '.join(search_queries)}..."
+    ):
+      sources, engine = deep_multi_search(
+          search_queries, tavily_key=tavily_key, max_per_query=3
       )
       if sources:
         auto_sources_text = format_sources_for_ai(sources)
         links = "\n".join([f"- [{s['title']}]({s['url']})" for s in sources])
-        found_links_summary = f"\n\n---\n**🌐 Nguồn ({engine}):**\n{links}"
+        found_links_summary = (
+            f"\n\n---\n**🌐 Nguồn đối chiếu ({engine}):**\n{links}"
+        )
 
   python_exec_result = ""
   generated_chart_bytes = None
@@ -654,49 +666,47 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
   generated_art_bytes = None
   art_engine_used = ""
   if need_draw and image_prompt_en:
-    with st.spinner("🎨 Đang sáng tạo hình ảnh sắc nét (FLUX.1)..."):
-      generated_art_bytes, art_engine_used = generate_pro_image(
-          image_prompt_en, gemini_api_key=gemini_key
-      )
+    with st.spinner("🎨 Đang vẽ hình ảnh minh họa..."):
+      generated_art_bytes, art_engine_used = generate_pro_image(image_prompt_en)
       if not generated_art_bytes:
-        st.warning(
-            f"⚠️ Không thể xuất ảnh trực tiếp ({art_engine_used}). Hãy kiểm"
-            " tra lại mã `HF_API_KEY` trong Secrets!"
-        )
+        st.warning(f"⚠️ {art_engine_used}")
 
-  # BƯỚC 3: TỔNG HỢP NGỮ CẢNH
+  # BƯỚC 3: TỔNG HỢP LUẬT CHƠI CHỐNG BỊA ĐẶT & NGỮ CẢNH
+  base_persona = expert_personas[selected_role]
   full_instruction = (
-      f"{system_prompt}\nThời gian hiện tại: {get_vietnam_time_str()}.\n"
+      f"{base_persona}\n"
+      "QUY TẮC CỐT LÕI:\n"
+      "1. Thời gian thực hiện tại là: " + get_vietnam_time_str() + ".\n"
+      "2. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
+      " dữ liệu mới nhất này, đối chiếu kỹ số liệu, phân biệt rạch ròi giữa"
+      " 'quyết định chính thức đã thông qua' với 'đề xuất/dự thảo', và gắn"
+      " link URL cụ thể vào từng ý.\n"
+      "3. Luôn kết thúc câu trả lời bằng mục ngắn '💡 Gợi ý tiếp theo:' để hỏi"
+      " lại làm rõ nhu cầu hoặc đề xuất 2 bước hành động thiết thực.\n"
   )
   if st.session_state.long_term_memory.strip():
     full_instruction += (
-        f"Ghi nhớ về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
+        f"\nGhi nhớ về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
     )
   if doc_context:
-    full_instruction += f"Tài liệu:\n{doc_context[:80000]}\n"
+    full_instruction += f"\nTài liệu đính kèm:\n{doc_context[:80000]}\n"
   if st.session_state.website_context:
-    full_instruction += f"Website:\n{st.session_state.website_context}\n"
+    full_instruction += f"\nWebsite đang đọc:\n{st.session_state.website_context}\n"
   if auto_sources_text:
-    full_instruction += (
-        "\n--- DỮ LIỆU THỜI GIAN THỰC TỪ INTERNET (ƯU TIÊN SỐ 1) ---\n"
-        "Trả lời chính xác theo dữ liệu mới nhất dưới đây và gắn link URL cụ thể:\n"
-        + auto_sources_text
-        + "\n"
-    )
+    full_instruction += f"\nDữ liệu Internet:\n{auto_sources_text}\n"
   if python_exec_result:
-    full_instruction += f"Số liệu Python:\n{python_exec_result}\n"
+    full_instruction += f"\nSố liệu Python:\n{python_exec_result}\n"
   if generated_art_bytes:
     full_instruction += (
-        f"\n[HỆ THỐNG ĐÃ VẼ XONG HÌNH ẢNH BẰNG {art_engine_used} THEO MÔ TẢ:"
-        f" '{image_prompt_en}'. Hãy giới thiệu ngắn gọn tác phẩm này.]\n"
+        f"\n[Hệ thống đã vẽ xong ảnh minh họa bằng {art_engine_used}. Hãy giới"
+        " thiệu ngắn gọn bức ảnh này.]\n"
     )
-  # BƯỚC 4: XUẤT CÂU TRẢ LỜI & HÌNH ẢNH
+# BƯỚC 4: XUẤT CÂU TRẢ LỜI SIÊU TỐC
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
     success = False
 
-    # Nhánh 1: Groq Llama-3.3-70B (Siêu tốc)
     if (
         model_choice.startswith("groq-")
         and groq_key
@@ -712,7 +722,7 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
         g_stream = g_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=g_messages,
-            temperature=0.35,
+            temperature=0.3,
             stream=True,
         )
         for chunk in g_stream:
@@ -726,7 +736,9 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
         ) + found_links_summary
         response_placeholder.markdown(final_text)
 
-        art_cap = f"🎨 Tác phẩm vẽ bởi {art_engine_used}" if art_engine_used else "🎨 Hình ảnh AI"
+        art_cap = (
+            f"🎨 Ảnh vẽ bởi {art_engine_used}" if art_engine_used else "🎨 Ảnh AI"
+        )
         if generated_chart_bytes:
           st.image(generated_chart_bytes, caption="Biểu đồ do AI vẽ")
         if generated_art_bytes:
@@ -771,7 +783,6 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
       except Exception:
         pass
 
-    # Nhánh 2: Google Gemini (Dự phòng & Đa phương tiện)
     if not success:
       chat_history = []
       for i, message in enumerate(st.session_state.messages):
@@ -804,7 +815,7 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
               model=current_model,
               contents=chat_history,
               config=types.GenerateContentConfig(
-                  system_instruction=full_instruction, temperature=0.35
+                  system_instruction=full_instruction, temperature=0.3
               ),
           )
           for chunk in response_stream:
@@ -817,7 +828,9 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
           ) + found_links_summary
           response_placeholder.markdown(final_text)
 
-          art_cap = f"🎨 Tác phẩm vẽ bởi {art_engine_used}" if art_engine_used else "🎨 Hình ảnh AI"
+          art_cap = (
+              f"🎨 Ảnh vẽ bởi {art_engine_used}" if art_engine_used else "🎨 Ảnh AI"
+          )
           if generated_chart_bytes:
             st.image(generated_chart_bytes, caption="Biểu đồ do AI vẽ")
           if generated_art_bytes:
@@ -877,4 +890,6 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
           break
 
     if not success:
-      st.error("⚠️ Các máy chủ AI đang bận tạm thời, vui lòng thử lại sau ít giây!")
+      st.error(
+          "⚠️ Các máy chủ AI đang bận tạm thời, vui lòng thử lại sau ít giây!"
+      )
