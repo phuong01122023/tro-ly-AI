@@ -231,14 +231,16 @@ def execute_ai_python_code(
   except Exception as exc:
     return f"Lỗi Python: {exc}", None
 
-def generate_pro_image(prompt_en: str, gemini_api_key: str) -> tuple[bytes | None, str]:
-  """Ưu tiên tạo ảnh bằng Google Imagen 3 (Ngang DALL-E 3), dự phòng bằng Flux Pro."""
+def generate_pro_image(
+    prompt_en: str, gemini_api_key: str
+) -> tuple[bytes | None, str]:
+  """Tạo hình ảnh chất lượng cao (Imagen 3 -> Flux Pro -> Turbo)."""
   enhanced_prompt = (
       f"{prompt_en.strip()}, masterpiece, ultra-detailed, cinematic lighting, "
       "8k resolution, sharp focus, photorealistic"
   )
 
-  # 1. Thử tạo ảnh chính hãng Google Imagen 3 qua Gemini API
+  # 1. Thử tạo ảnh chính hãng Google Imagen 3
   try:
     g_client = genai.Client(api_key=gemini_api_key)
     img_res = g_client.models.generate_images(
@@ -255,22 +257,27 @@ def generate_pro_image(prompt_en: str, gemini_api_key: str) -> tuple[bytes | Non
   except Exception:
     pass
 
-  # 2. Dự phòng bất tử bằng mô hình Flux chất lượng cao qua Pollinations
-  try:
-    encoded_prompt = quote(enhanced_prompt)
-    seed = int(datetime.now().timestamp())
-    img_url = (
-        f"https://pollinations.ai{encoded_prompt}"
-        f"?model=flux&width=1024&height=1024&seed={seed}&nologo=true&enhance=true"
-    )
-    headers = {"User-Agent": "Mozilla/5.0"}
-    res = requests.get(img_url, headers=headers, timeout=45)
-    if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
-      return res.content, "Flux Pro AI"
-  except Exception:
-    pass
+  # 2. Dự phòng bất tử bằng đường dẫn chuẩn của Pollinations AI (Flux & Turbo)
+  encoded_prompt = quote(enhanced_prompt)
+  seed = int(datetime.now().timestamp())
+  headers = {"User-Agent": "Mozilla/5.0"}
+
+  for p_model in ["flux", "turbo"]:
+    try:
+      img_url = (
+          f"https://pollinations.ai{encoded_prompt}"
+          f"?model={p_model}&width=1024&height=1024&seed={seed}&nologo=true"
+      )
+      res = requests.get(img_url, headers=headers, timeout=45)
+      if res.status_code == 200 and "image" in res.headers.get(
+          "Content-Type", ""
+      ):
+        return res.content, f"Pollinations ({p_model.capitalize()})"
+    except Exception:
+      continue
 
   return None, ""
+
 # -------------------- 4. GIAO DIỆN CHÍNH --------------------
 st.set_page_config(page_title="Trợ Lý AI Toàn Năng V7.0", page_icon="🎨", layout="wide")
 st.title("🎨 Trợ Lý AI Toàn Năng V7.0 (Siêu Tốc • Vẽ Ảnh Imagen 3 • Tự Học)")
@@ -578,6 +585,13 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
             st.session_state.long_term_memory += f"{sep}{new_fact}"
     except Exception:
       pass
+    if image_gen_enabled and any(
+        kw in user_input.lower()
+        for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh", "vẽ cho tôi", "vẽ một"]
+    ):
+    need_draw = True
+    if not image_prompt_en:
+      image_prompt_en = user_input
 
   # BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG
   auto_sources_text = ""
