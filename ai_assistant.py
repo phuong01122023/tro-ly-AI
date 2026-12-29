@@ -259,8 +259,13 @@ def generate_pro_image(
   for model_id in hf_models:
     try:
       # Ghép chuỗi URL chuẩn của Hugging Face Inference Router
-      base_router = "https://huggingface.co"
-      api_url = base_router + model_id
+      api_url = "/".join([
+       "https:/",
+       "router.huggingface.co",
+       "hf-inference",
+       "models",
+       model_id,
+   ])
       res = requests.post(
           api_url,
           headers=headers,
