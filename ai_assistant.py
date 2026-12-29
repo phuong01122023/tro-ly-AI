@@ -75,14 +75,14 @@ def validate_public_url(url: str) -> str:
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; FastAIAssistant/5.5)",
+      "User-Agent": "Mozilla/5.0 (compatible; TurboAIAssistant/6.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
     for _ in range(5):
       current_url = validate_public_url(current_url)
       response = session.get(
-          current_url, headers=headers, timeout=(8, 15), allow_redirects=False
+          current_url, headers=headers, timeout=(6, 12), allow_redirects=False
       )
       if response.is_redirect or response.is_permanent_redirect:
         location = response.headers.get("Location")
@@ -125,7 +125,6 @@ def fetch_website_text(url: str) -> tuple[str, str]:
         raise ValueError("Trang web trống.")
       return title or current_url, page_text[:35000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
-
 # -------------------- 3. TÌM KIẾM TỐC ĐỘ CAO (TAVILY + DUCKDUCKGO) --------------------
 def fast_search_internet(
     query: str, tavily_key: str = "", max_results: int = 4
@@ -144,7 +143,7 @@ def fast_search_internet(
           {
               "title": item.get("title", "Nguồn tin").strip(),
               "url": item.get("url", "").strip(),
-              "content": item.get("content", "")[:6000],
+              "content": item.get("content", "")[:5000],
           }
           for item in res.get("results", [])
       ]
@@ -233,9 +232,9 @@ def execute_ai_python_code(
     return f"Lỗi Python: {exc}", None
 # -------------------- 4. GIAO DIỆN CHÍNH --------------------
 st.set_page_config(
-    page_title="Trợ Lý AI Đa Nền Tảng V5.5", page_icon="⚡", layout="wide"
+    page_title="Trợ Lý AI Turbo V6.0", page_icon="🚀", layout="wide"
 )
-st.title("⚡ Trợ Lý AI Đa Nền Tảng (ChatGPT • Gemini • Groq • Tavily)")
+st.title("🚀 Trợ Lý AI Turbo V6.0 (Siêu Tốc • Tự Học • Đa Bộ Não)")
 st.caption(f"🕒 {get_vietnam_time_str()}")
 
 if "messages" not in st.session_state:
@@ -251,7 +250,7 @@ if "long_term_memory" not in st.session_state:
 
 # -------------------- 5. SIDEBAR --------------------
 with st.sidebar:
-  st.header("⚡ Trung Tâm Điều Khiển")
+  st.header("🚀 Trung Tâm Điều Khiển")
 
   if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"].strip():
     gemini_key = st.secrets["GEMINI_API_KEY"].strip()
@@ -266,36 +265,38 @@ with st.sidebar:
       st.warning("⚠️ Cần nhập Gemini API Key!")
       st.stop()
 
-  openai_key = st.secrets.get("OPENAI_API_KEY", "").strip()
-  tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
   groq_key = st.secrets.get("GROQ_API_KEY", "").strip()
+  tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
+  openai_key = st.secrets.get("OPENAI_API_KEY", "").strip()
 
-  with st.expander("🔑 Trạng thái API (OpenAI • Groq • Tavily)", expanded=True):
-    st.write(f"- ChatGPT (OpenAI): {'✅ Đã nối' if openai_key else '⚠️ Chưa có'}")
-    st.write(f"- Tavily Search: {'✅ Đã nối' if tavily_key else '⚠️ Chưa có'}")
+  with st.expander("🔑 Trạng thái Kết Nối API", expanded=False):
     st.write(f"- Groq Siêu Tốc: {'✅ Đã nối' if groq_key else '⚠️ Chưa có'}")
+    st.write(f"- Tavily Search: {'✅ Đã nối' if tavily_key else '⚠️ Chưa có'}")
+    st.write(
+        f"- ChatGPT (OpenAI): {'✅ Đã nối' if openai_key else '⚠️ Chưa nạp tiền'}"
+    )
 
+  model_options = [
+      "groq-llama-3.3-70b (Siêu tốc & Miễn phí)",
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
+      "gemini-3.6-flash",
+      "gpt-4o-mini (ChatGPT - Cần nạp tiền)",
+  ]
   model_choice = st.selectbox(
-      "Chọn bộ não AI ưu tiên:",
-      [
-          "gpt-4o-mini (ChatGPT Nhanh)",
-          "gpt-4o (ChatGPT Thông minh nhất)",
-          "gemini-3.5-flash-lite",
-          "gemini-3.5-flash",
-          "gemini-3.6-flash",
-          "gemini-3.8-flash",
-      ],
-      index=0 if openai_key else 2,
+      "Bộ não AI ưu tiên:",
+      model_options,
+      index=0 if groq_key else 1,
   )
 
   st.divider()
-  st.subheader("🚀 Chế Độ Hoạt Động")
-  deep_council_mode = st.toggle(
-      "👑 Chế độ Hội đồng Chuyên sâu (Llama 3.3 phản biện chéo)",
-      value=False,
+  st.subheader("🧠 Trí Thông Minh Chủ Động")
+  auto_learn_memory = st.toggle(
+      "🧬 Tự động học & ghi nhớ thông tin về bạn",
+      value=True,
       help=(
-          "Tắt để AI trả lời tức thì. Bật khi cần phân tích chiến lược phức"
-          " tạp."
+          "AI tự động ghi nhớ tên, nghề nghiệp, sở thích của bạn qua các câu"
+          " chat."
       ),
   )
   auto_search_enabled = st.toggle("🌐 Tự động tra cứu tin tức mới", value=True)
@@ -304,12 +305,12 @@ with st.sidebar:
   )
 
   st.divider()
-  st.subheader("🧬 Trí Nhớ Cố Định")
+  st.subheader("📝 Hồ Sơ & Trí Nhớ Cố Định")
   st.session_state.long_term_memory = st.text_area(
-      "Ghi nhớ về bạn:",
+      "Những điều AI đã nhớ về bạn:",
       value=st.session_state.long_term_memory,
-      placeholder="Tên, công việc, phong cách trả lời mong muốn...",
-      height=75,
+      placeholder="AI sẽ tự điền vào đây hoặc bạn có thể nhập trực tiếp...",
+      height=85,
   )
   col_m1, col_m2 = st.columns(2)
   with col_m1:
@@ -339,15 +340,15 @@ with st.sidebar:
     system_prompt = st.text_area(
         "Vai trò AI:",
         value=(
-            "Bạn là Trợ lý AI thông minh, phản xạ cực nhanh, trả lời đi thẳng"
-            " vào trọng tâm, súc tích và sắc bén.\n"
+            "Bạn là Trợ lý AI thông minh sắc sảo, phản xạ cực nhanh, trả lời đi"
+            " thẳng vào trọng tâm và súc tích.\n"
             "QUY TẮC:\n"
-            "1. Dùng gạch đầu dòng rõ ràng. Nếu có nguồn Internet, gắn link"
-            " URL cụ thể vào từng ý.\n"
+            "1. Dùng gạch đầu dòng rõ ràng, ngắn gọn. Nếu có dữ liệu Internet,"
+            " gắn link URL cụ thể vào từng ý.\n"
             "2. Cuối mỗi câu trả lời, luôn thêm mục ngắn '💡 Gợi ý tiếp theo:'"
-            " để hỏi lại làm rõ nhu cầu hoặc đề xuất 2 bước hành động tiếp theo."
+            " để hỏi lại làm rõ nhu cầu hoặc đề xuất 2 bước tiếp theo thiết thực."
         ),
-        height=140,
+        height=135,
     )
 
   st.divider()
@@ -436,7 +437,6 @@ with st.sidebar:
   if st.button("🗑️ Xóa lịch sử chat", use_container_width=True):
     st.session_state.messages = []
     st.rerun()
-
 # -------------------- 6. HIỂN THỊ LỊCH SỬ --------------------
 for idx, msg in enumerate(st.session_state.messages):
   with st.chat_message(msg["role"]):
@@ -461,37 +461,38 @@ for idx, msg in enumerate(st.session_state.messages):
             mime="text/plain",
             key=f"dl_t_{idx}",
         )
-# -------------------- 7. XỬ LÝ PHẢN XẠ NHANH --------------------
-if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
+
+# -------------------- 7. XỬ LÝ PHẢN XẠ TURBO --------------------
+if user_input := st.chat_input("Hỏi ngay — Phản hồi tốc độ ánh sáng..."):
   st.session_state.messages.append({"role": "user", "content": user_input})
   with st.chat_message("user"):
     st.markdown(user_input)
 
   client = genai.Client(api_key=gemini_key)
-  models_to_try = list(
-      dict.fromkeys([
-          "gemini-3.5-flash-lite",
-          "gemini-3.5-flash",
-          "gemini-3.6-flash",
-          "gemini-3.8-flash",
-      ])
-  )
+  gemini_models = [
+      "gemini-3.5-flash-lite",
+      "gemini-3.5-flash",
+      "gemini-3.6-flash",
+      "gemini-3.8-flash",
+  ]
 
-  # BƯỚC 1: BỘ ĐIỀU PHỐI SIÊU TỐC (PHÂN LOẠI NHU CẦU)
+  # BƯỚC 1: BỘ ĐIỀU PHỐI 0.2 GIÂY (PHÂN LOẠI TÌM MẠNG + PYTHON + TRÍ NHỚ)
   need_search = False
   search_kw = user_input.strip()
   need_python = False
 
-  if (auto_search_enabled or python_interpreter_mode) and not uploaded_images:
-    router_instruction = (
-        f"Thời gian: {get_vietnam_time_str()}. Câu hỏi: '{user_input}'.\n"
-        "Phân loại nhanh nhu cầu và trả về ĐÚNG định dạng JSON sau (không giải"
-        " thích thêm):\n"
-        '{"search": true/false, "keyword": "từ khóa tìm kiếm ngắn gọn nếu'
-        ' search=true", "python": true/false}\n'
-        "Quy tắc: search=true CHỈ KHI cần tin tức mới, giá cả, sự kiện thực"
-        " tế. python=true CHỈ KHI cần tính toán số liệu phức tạp, thống kê"
-        " bảng Excel/CSV hoặc vẽ biểu đồ."
+  if not uploaded_images:
+    router_prompt = (
+        f"Thời gian: {get_vietnam_time_str()}.\n"
+        f"Trí nhớ hiện có: '{st.session_state.long_term_memory}'\n"
+        f"Câu nói mới của người dùng: '{user_input}'\n"
+        "Trả về ĐÚNG JSON sau (không giải thích):\n"
+        '{"search": true/false, "keyword": "từ khóa tìm kiếm nếu search=true",'
+        ' "python": true/false, "new_fact": "thông tin cá nhân/sở thích mới'
+        ' rút ra từ câu nói (để rỗng nếu không có)"}\n'
+        "Quy tắc: search=true CHỈ KHI hỏi tin tức mới, giá cả, sự kiện thực"
+        " tế. python=true CHỈ KHI tính toán số học phức tạp, thống kê"
+        " Excel/CSV hoặc vẽ biểu đồ."
     )
     router_raw = ""
     if groq_key:
@@ -499,9 +500,9 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
         g_client = Groq(api_key=groq_key)
         r_res = g_client.chat.completions.create(
             model="llama-3.1-8b-instant",
-            messages=[{"role": "user", "content": router_instruction}],
+            messages=[{"role": "user", "content": router_prompt}],
             temperature=0.0,
-            max_tokens=100,
+            max_tokens=150,
         )
         router_raw = r_res.choices[0].message.content or ""
       except Exception:
@@ -510,7 +511,7 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
     if not router_raw:
       try:
         r_res = client.models.generate_content(
-            model="gemini-3.5-flash-lite", contents=router_instruction
+            model="gemini-3.5-flash-lite", contents=router_prompt
         )
         router_raw = r_res.text or ""
       except Exception:
@@ -519,19 +520,24 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
     try:
       json_match = re.search(r"\{.*?\}", router_raw, re.DOTALL)
       if json_match:
-        route_data = json.loads(json_match.group(0))
-        need_search = bool(route_data.get("search")) and auto_search_enabled
-        if route_data.get("keyword"):
-          search_kw = str(route_data["keyword"]).strip()
-        need_python = bool(route_data.get("python")) and python_interpreter_mode
+        r_data = json.loads(json_match.group(0))
+        need_search = bool(r_data.get("search")) and auto_search_enabled
+        if r_data.get("keyword"):
+          search_kw = str(r_data["keyword"]).strip()
+        need_python = bool(r_data.get("python")) and python_interpreter_mode
+        new_fact = str(r_data.get("new_fact", "")).strip()
+        if auto_learn_memory and new_fact and len(new_fact) > 3:
+          if new_fact.lower() not in st.session_state.long_term_memory.lower():
+            sep = "\n- " if st.session_state.long_term_memory.strip() else "- "
+            st.session_state.long_term_memory += f"{sep}{new_fact}"
     except Exception:
       pass
 
-  # BƯỚC 2: CHẠY CÔNG CỤ KHI CẦN
+  # BƯỚC 2: CHẠY TÌM MẠNG HOẶC PYTHON NẾU CẦN
   auto_sources_text = ""
   found_links_summary = ""
   if need_search:
-    with st.spinner(f"🔎 Đang tra cứu nhanh: '{search_kw}'..."):
+    with st.spinner(f"🔎 Đang tra cứu: '{search_kw}'..."):
       sources, engine = fast_search_internet(
           search_kw, tavily_key=tavily_key, max_results=4
       )
@@ -543,7 +549,7 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
   python_exec_result = ""
   generated_chart_bytes = None
   if need_python:
-    with st.spinner("🐍 Đang tính toán & xử lý dữ liệu..."):
+    with st.spinner("🐍 Đang tính toán Python..."):
       df_info = (
           f"Bảng dữ liệu `dfs`: {list(dataframes_dict.keys())}"
           if dataframes_dict
@@ -562,7 +568,7 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
         match = re.search(r"```(?:python)?\n(.*?)```", raw_c, re.DOTALL)
         clean_c = match.group(1).strip() if match else raw_c
         out_txt, chart_buf = execute_ai_python_code(clean_c, dataframes_dict)
-        python_exec_result = f"Kết quả tính toán thực tế:\n{out_txt}"
+        python_exec_result = f"Kết quả thực tế:\n{out_txt}"
         if chart_buf:
           generated_chart_bytes = chart_buf.getvalue()
       except Exception:
@@ -573,7 +579,9 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
       f"{system_prompt}\nThời gian hiện tại: {get_vietnam_time_str()}.\n"
   )
   if st.session_state.long_term_memory.strip():
-    full_instruction += f"Ghi nhớ: {st.session_state.long_term_memory.strip()}\n"
+    full_instruction += (
+        f"Ghi nhớ về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
+    )
   if doc_context:
     full_instruction += f"Tài liệu:\n{doc_context[:80000]}\n"
   if st.session_state.website_context:
@@ -582,46 +590,32 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
     full_instruction += f"Dữ liệu Internet:\n{auto_sources_text}\n"
   if python_exec_result:
     full_instruction += f"Số liệu Python:\n{python_exec_result}\n"
-
-  if deep_council_mode and groq_key:
-    with st.spinner("👑 Hội đồng Đa AI đang hội ý chuyên sâu..."):
-      try:
-        g_client = Groq(api_key=groq_key)
-        g_res = g_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[
-                {"role": "system", "content": full_instruction[:7500]},
-                {"role": "user", "content": user_input},
-            ],
-            temperature=0.4,
-            max_tokens=1200,
-        )
-        opinion = g_res.choices[0].message.content or ""
-        if opinion:
-          full_instruction += f"\nPhân tích chéo từ Llama 3.3:\n{opinion}\n"
-      except Exception:
-        pass
-  # BƯỚC 4: XUẤT KẾT QUẢ (ƯU TIÊN CHATGPT NẾU CHỌN -> DỰ PHÒNG GEMINI)
+  # BƯỚC 4: XUẤT CÂU TRẢ LỜI TỐC ĐỘ ÁNH SÁNG
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
     success = False
 
-    if model_choice.startswith("gpt-") and openai_key:
-      gpt_model_name = model_choice.split(" ")[0]
+    # Nhánh 1: Groq Llama-3.3-70B (Siêu tốc, miễn phí)
+    if (
+        model_choice.startswith("groq-")
+        and groq_key
+        and not uploaded_images
+        and len(full_instruction) < 12000
+    ):
       try:
-        oa_client = OpenAI(api_key=openai_key)
-        oa_messages = [{"role": "system", "content": full_instruction}]
-        for m in st.session_state.messages:
-          oa_messages.append({"role": m["role"], "content": m["content"]})
+        g_client = Groq(api_key=groq_key)
+        g_messages = [{"role": "system", "content": full_instruction}]
+        for m in st.session_state.messages[-8:]:
+          g_messages.append({"role": m["role"], "content": m["content"]})
 
-        oa_stream = oa_client.chat.completions.create(
-            model=gpt_model_name,
-            messages=oa_messages,
+        g_stream = g_client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=g_messages,
             temperature=0.35,
             stream=True,
         )
-        for chunk in oa_stream:
+        for chunk in g_stream:
           delta = chunk.choices[0].delta.content
           if delta:
             full_response += delta
@@ -634,19 +628,65 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
         if generated_chart_bytes:
           st.image(generated_chart_bytes, caption="Biểu đồ do AI vẽ")
 
+        msg_idx = len(st.session_state.messages)
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": final_text,
+            "chart_bytes": generated_chart_bytes,
+        })
+        col_dl1, col_dl2, _ = st.columns([1.6, 1.6, 4.8])
+        with col_dl1:
+          st.download_button(
+              "📥 Tải Word",
+              data=create_word_file(final_text),
+              file_name=f"tro_ly_ai_{msg_idx}.docx",
+              mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              key=f"dl_w_{msg_idx}",
+          )
+        with col_dl2:
+          st.download_button(
+              "📄 Tải Text",
+              data=final_text.encode("utf-8"),
+              file_name=f"tro_ly_ai_{msg_idx}.txt",
+              mime="text/plain",
+              key=f"dl_t_{msg_idx}",
+          )
+        success = True
+      except Exception:
+        pass
+
+    # Nhánh 2: ChatGPT (Chỉ chạy khi chủ động chọn gpt-)
+    if not success and model_choice.startswith("gpt-") and openai_key:
+      try:
+        oa_client = OpenAI(api_key=openai_key)
+        oa_messages = [{"role": "system", "content": full_instruction}]
+        for m in st.session_state.messages[-8:]:
+          oa_messages.append({"role": m["role"], "content": m["content"]})
+        oa_stream = oa_client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=oa_messages,
+            temperature=0.35,
+            stream=True,
+        )
+        for chunk in oa_stream:
+          delta = chunk.choices[0].delta.content
+          if delta:
+            full_response += delta
+            response_placeholder.markdown(full_response + "▌")
+        final_text = (
+            full_response or "AI không trả về nội dung."
+        ) + found_links_summary
+        response_placeholder.markdown(final_text)
         st.session_state.messages.append({
             "role": "assistant",
             "content": final_text,
             "chart_bytes": generated_chart_bytes,
         })
         success = True
-        st.rerun()
-      except Exception as oa_err:
-        st.warning(
-            f"⚠️ ChatGPT tạm gián đoạn ({oa_err}), đang tự động chuyển sang"
-            " Gemini..."
-        )
+      except Exception:
+        pass
 
+    # Nhánh 3: Google Gemini (Xử lý ảnh, file dài và dự phòng bất tử)
     if not success:
       chat_history = []
       for i, message in enumerate(st.session_state.messages):
@@ -668,9 +708,9 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
         chat_history.append(types.Content(role=role, parts=parts))
 
       priority_models = (
-          [model_choice] + models_to_try
-          if not model_choice.startswith("gpt-")
-          else models_to_try
+          [model_choice] + gemini_models
+          if model_choice.startswith("gemini-")
+          else gemini_models
       )
       for current_model in list(dict.fromkeys(priority_models)):
         try:
@@ -695,13 +735,31 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
           if generated_chart_bytes:
             st.image(generated_chart_bytes, caption="Biểu đồ do AI vẽ")
 
+          msg_idx = len(st.session_state.messages)
           st.session_state.messages.append({
               "role": "assistant",
               "content": final_text,
               "chart_bytes": generated_chart_bytes,
           })
+          col_dl1, col_dl2, _ = st.columns([1.6, 1.6, 4.8])
+          with col_dl1:
+            st.download_button(
+                "📥 Tải Word",
+                data=create_word_file(final_text),
+                file_name=f"tro_ly_ai_{msg_idx}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                key=f"dl_w_{msg_idx}",
+            )
+          with col_dl2:
+            st.download_button(
+                "📄 Tải Text",
+                data=final_text.encode("utf-8"),
+                file_name=f"tro_ly_ai_{msg_idx}.txt",
+                mime="text/plain",
+                key=f"dl_t_{msg_idx}",
+            )
           success = True
-          st.rerun()
+          break
         except Exception as exc:
           if any(
               err in str(exc)
@@ -720,5 +778,5 @@ if user_input := st.chat_input("Hỏi ngay — Trả lời tức thì..."):
 
     if not success:
       st.error(
-          "⚠️ Máy chủ AI đang quá tải tạm thời, vui lòng thử lại sau ít phút!"
+          "⚠️ Các máy chủ AI đang bận tạm thời, vui lòng thử lại sau ít giây!"
       )
