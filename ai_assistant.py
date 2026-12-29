@@ -591,7 +591,7 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
     ):
       need_draw = True
       if not image_prompt_en:
-      image_prompt_en = user_input
+        image_prompt_en = user_input
 
   # BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG
   auto_sources_text = ""
