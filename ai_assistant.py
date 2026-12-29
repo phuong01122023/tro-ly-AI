@@ -232,52 +232,51 @@ def execute_ai_python_code(
     return f"Lỗi Python: {exc}", None
 
 def generate_pro_image(
-    prompt_en: str, gemini_api_key: str
+    prompt_en: str, gemini_api_key: str, hf_api_key: str = ""
 ) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh chất lượng cao với cơ chế đa nguồn chống nghẽn."""
+  """Tạo hình ảnh chất lượng cao qua Hugging Face FLUX.1 (Miễn phí, ổn định 100%)."""
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt:
-    clean_prompt = "beautiful artistic scenery, high quality"
+    clean_prompt = "beautiful Vietnamese woman wearing white ao dai, photorealistic"
 
-  enhanced_prompt = f"{clean_prompt}, masterpiece, photorealistic, 8k, cinematic lighting"
+  enhanced_prompt = (
+      f"{clean_prompt}, masterpiece, ultra-detailed, cinematic lighting, "
+      "8k resolution, sharp focus, photorealistic"
+  )
 
-  # Nguồn 1: Google Imagen 3 (Chính hãng)
+  # 1. Ưu tiên dùng Hugging Face FLUX.1-schnell (Nhanh, siêu nét, không bị chặn IP)
+  if hf_api_key.strip():
+    hf_models = [
+        "black-forest-labs/FLUX.1-schnell",
+        "stabilityai/stable-diffusion-xl-base-1.0",
+    ]
+    headers = {"Authorization": f"Bearer {hf_api_key.strip()}"}
+    for model_id in hf_models:
+      try:
+        api_url = f"https://huggingface.co{model_id}"
+        res = requests.post(
+            api_url,
+            headers=headers,
+            json={"inputs": enhanced_prompt},
+            timeout=45,
+        )
+        if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
+          return res.content, f"HuggingFace ({model_id.split('/')[-1]})"
+      except Exception:
+        continue
+
+  # 2. Dự phòng bằng Pollinations AI
   try:
-    g_client = genai.Client(api_key=gemini_api_key)
-    img_res = g_client.models.generate_images(
-        model="imagen-3.0-generate-002",
-        prompt=enhanced_prompt,
-        config=types.GenerateImagesConfig(
-            number_of_images=1,
-            output_mime_type="image/png",
-            aspect_ratio="1:1",
-        ),
-    )
-    if img_res.generated_images:
-      return img_res.generated_images[0].image.image_bytes, "Google Imagen 3"
+    encoded_prompt = quote(enhanced_prompt)
+    seed = int(datetime.now().timestamp())
+    img_url = f"https://pollinations.ai{encoded_prompt}?width=1024&height=1024&seed={seed}&nologo=true"
+    res = requests.get(img_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=45)
+    if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
+      return res.content, "Pollinations AI"
   except Exception:
     pass
 
-  # Nguồn 2 & 3: Pollinations AI (Flux & Turbo - làm sạch ký tự đặc biệt để không lỗi URL)
-  encoded_prompt = quote(enhanced_prompt)
-  seed = int(datetime.now().timestamp())
-  headers = {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-  }
-
-  for p_model in ["flux", "turbo"]:
-    try:
-      img_url = (
-          f"https://pollinations.ai{encoded_prompt}"
-          f"?model={p_model}&width=1024&height=1024&seed={seed}&nologo=true"
-      )
-      res = requests.get(img_url, headers=headers, timeout=50)
-      if res.status_code == 200 and len(res.content) > 5000:
-        return res.content, f"Pollinations ({p_model.capitalize()})"
-    except Exception:
-      continue
-
-  return None, ""
+  return None, "Chưa cấu hình HF_API_KEY hoặc máy chủ ảnh đang quá tải"
 
 # -------------------- 4. GIAO DIỆN CHÍNH --------------------
 st.set_page_config(page_title="Trợ Lý AI Toàn Năng V7.0", page_icon="🎨", layout="wide")
@@ -315,6 +314,8 @@ with st.sidebar:
   groq_key = st.secrets.get("GROQ_API_KEY", "").strip()
   tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
   openai_key = st.secrets.get("OPENAI_API_KEY", "").strip()
+  hf_key = st.secrets.get("HF_API_KEY", "").strip()
+
 
   with st.expander("🔑 Trạng thái Kết Nối API", expanded=False):
     st.write(f"- Groq Siêu Tốc: {'✅ Đã nối' if groq_key else '⚠️ Chưa có'}")
@@ -639,10 +640,15 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
   generated_art_bytes = None
   art_engine_used = ""
   if need_draw and image_prompt_en:
-    with st.spinner("🎨 Đang sáng tạo hình ảnh sắc nét (Imagen 3 / Flux Pro)..."):
+    with st.spinner("🎨 Đang sáng tạo hình ảnh sắc nét (FLUX.1)..."):
       generated_art_bytes, art_engine_used = generate_pro_image(
-          image_prompt_en, gemini_api_key=gemini_key
+          image_prompt_en, gemini_api_key=gemini_key, hf_api_key=hf_key
       )
+      if not generated_art_bytes:
+        st.warning(
+            f"⚠️ Không thể xuất ảnh trực tiếp ({art_engine_used}). Hãy kiểm"
+            " tra lại mã `HF_API_KEY` trong Secrets!"
+        )
 
   # BƯỚC 3: TỔNG HỢP NGỮ CẢNH
   full_instruction = (
