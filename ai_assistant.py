@@ -233,20 +233,20 @@ def execute_ai_python_code(
 def generate_pro_image(
     prompt_en: str, gemini_api_key: str = "", together_api_key: str = ""
 ) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh chân thực sắc nét cao bằng mô hình Flux qua Pollinations AI."""
-  # Nếu prompt còn tiếng Việt hoặc quá ngắn, tự động mở rộng mô tả nhiếp ảnh chuyên nghiệp
+  """Tạo ảnh chụp chân thực như người thật (Tắt hiệu ứng làm mịn búp bê)."""
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt or any(ord(c) > 127 for c in clean_prompt):
     clean_prompt = (
-        "portrait of a graceful young Vietnamese woman wearing a traditional"
-        " white silk ao dai, soft golden hour sunlight, serene rural landscape"
-        " background, natural facial features, detailed eyes"
+        "candid street portrait of a real Vietnamese woman wearing a white ao"
+        " dai, natural daylight, authentic facial expression, Hanoi street"
+        " background"
     )
 
+  # Dùng từ khóa nhiếp ảnh báo chí/đời thực, loại bỏ hoàn toàn chữ '8k, hyperrealistic' gây hiệu ứng 3D
   enhanced_prompt = (
-      f"{clean_prompt}, shot on Sony A7R IV, 85mm lens, f/1.8, raw photo,"
-      " hyperrealistic, sharp focus on face, natural skin texture, cinematic"
-      " lighting, 8k uhd"
+      f"raw candid photograph of {clean_prompt}, shot on Leica M11, 50mm"
+      " Summilux lens, natural skin texture with visible pores, unretouched"
+      " real life photo, natural sunlight, documentary photography style"
   )
   encoded_prompt = quote(enhanced_prompt)
   seed = int(datetime.now().timestamp())
@@ -262,23 +262,22 @@ def generate_pro_image(
       ["https:/", "image.pollinations.ai", "prompt", encoded_prompt]
   )
 
-  # Chỉ dùng 'flux' (chất lượng cao nhất) và thử lại 2 lần nếu mạng chậm
-  for attempt in range(2):
+  # Tắt 'enhance=true' và dùng 'flux-realism' (mô hình chuyên chụp người thật)
+  for p_model in ["flux-realism", "flux"]:
     try:
       full_url = (
-          f"{base_url}?model=flux&width=1024&height=1024"
-          f"&seed={seed + attempt}&nologo=true&enhance=true"
+          f"{base_url}?model={p_model}&width=1024&height=1024"
+          f"&seed={seed}&nologo=true"
       )
       res = requests.get(full_url, headers=headers, timeout=60)
       if res.status_code == 200 and len(res.content) > 15000:
-        return res.content, "Flux Realism AI (1024x1024)"
+        return res.content, f"Ảnh Thực Tế ({p_model})"
     except Exception:
       continue
 
   return (
       None,
-      "Máy chủ Flux chất lượng cao đang bận, bạn hãy thử bấm gửi lại sau 30"
-      " giây!",
+      "Máy chủ vẽ ảnh đang bận, bạn hãy thử bấm gửi lại sau 30 giây!",
   )
   # 2. Dự phòng bằng Pollinations AI
   try:
