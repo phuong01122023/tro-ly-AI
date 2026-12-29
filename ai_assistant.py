@@ -6,12 +6,15 @@ import json
 import os
 import re
 import socket
+import tempfile
+import time
 from urllib.parse import quote, urljoin, urlparse
 import uuid
 
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 from docx import Document
+import ezdxf
 from google import genai
 from google.genai import types
 from groq import Groq
@@ -43,9 +46,9 @@ def get_vietnam_time_str() -> str:
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
 
-# -------------------- 2. HỆ THỐNG LƯU TRỮ ĐA CUỘC TRÒ CHUYỆN --------------------
-SESSIONS_FILE = "chat_sessions_v9.json"
-MEMORY_FILE = "long_term_memory_v9.json"
+# -------------------- 2. HỆ THỐNG LƯU TRỮ ĐA CUỘC TRÒ CHUYỆN & TÀI LIỆU --------------------
+SESSIONS_FILE = "chat_sessions_v11.json"
+MEMORY_FILE = "long_term_memory_v11.json"
 
 def load_all_sessions() -> dict:
   if os.path.exists(SESSIONS_FILE):
@@ -62,6 +65,8 @@ def load_all_sessions() -> dict:
           "title": "Cuộc trò chuyện mới",
           "created_at": get_vietnam_time_str(),
           "messages": [],
+          "doc_context": "",
+          "doc_names": [],
       }
   }
 
@@ -76,6 +81,8 @@ def save_all_sessions(sessions: dict) -> None:
           "title": sdata.get("title", "Cuộc trò chuyện mới"),
           "created_at": sdata.get("created_at", ""),
           "messages": clean_msgs,
+          "doc_context": sdata.get("doc_context", "")[:80000],
+          "doc_names": sdata.get("doc_names", []),
       }
     with open(SESSIONS_FILE, "w", encoding="utf-8") as f:
       json.dump(clean_sessions, f, ensure_ascii=False, indent=2)
@@ -97,8 +104,7 @@ def save_persistent_memory(memory_text: str) -> None:
       json.dump({"memory": memory_text}, f, ensure_ascii=False, indent=2)
   except Exception:
     pass
-
-# -------------------- 3. ĐỌC WEBSITE AN TOÀN --------------------
+# -------------------- 3. ĐỌC WEBSITE, CAD (DXF) & ÂM THANH (MP3) --------------------
 def is_public_host(hostname: str) -> bool:
   try:
     ip_addresses = [ipaddress.ip_address(hostname)]
@@ -132,7 +138,7 @@ def validate_public_url(url: str) -> str:
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/9.5)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/11.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -182,6 +188,65 @@ def fetch_website_text(url: str) -> tuple[str, str]:
         raise ValueError("Trang web trống.")
       return title or current_url, page_text[:35000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
+
+def parse_dxf_cad_file(file_bytes: bytes) -> str:
+  """Trích xuất thông tin kỹ thuật, lớp (layers), ghi chú và kích thước từ bản vẽ CAD (.dxf)."""
+  with tempfile.NamedTemporaryFile(delete=False, suffix=".dxf") as tmp:
+    tmp.write(file_bytes)
+    tmp_path = tmp.name
+  try:
+    doc = ezdxf.readfile(tmp_path)
+    msp = doc.modelspace()
+    layers = [layer.dxf.name for layer in doc.layers]
+    texts = []
+    dimensions = []
+    entity_counts = {}
+
+    for entity in msp:
+      etype = entity.dxftype()
+      entity_counts[etype] = entity_counts.get(etype, 0) + 1
+      if etype == "TEXT":
+        val = entity.dxf.text.strip()
+        if val:
+          texts.append(f"[Layer {entity.dxf.layer}] {val}")
+      elif etype == "MTEXT":
+        val = entity.text.strip()
+        if val:
+          texts.append(f"[Layer {entity.dxf.layer}] {val}")
+      elif etype == "DIMENSION":
+        meas = getattr(entity.dxf, "actual_measurement", None)
+        override = getattr(entity.dxf, "text", "")
+        if meas is not None:
+          dimensions.append(
+              f"[Layer {entity.dxf.layer}] Kích thước đo: {round(meas, 2)}"
+              f" {override}"
+          )
+
+    summary = [
+        f"Phiên bản AutoCAD DXF: {doc.dxfversion}",
+        f"Danh sách Layers ({len(layers)}): {', '.join(layers[:40])}",
+        f"Thống kê đối tượng vẽ: {entity_counts}",
+        "\n--- GHI CHÚ KỸ THUẬT TRONG BẢN VẼ ---",
+        "\n".join(texts[:150]) if texts else "(Không có ghi chú chữ)",
+        "\n--- THÔNG SỐ KÍCH THƯỚC (DIMENSIONS) ---",
+        "\n".join(dimensions[:100]) if dimensions else "(Không có đường đo kích thước)",
+    ]
+    return "\n".join(summary)
+  finally:
+    if os.path.exists(tmp_path):
+      os.remove(tmp_path)
+
+def transcribe_audio_groq(file_name: str, file_bytes: bytes, groq_api_key: str) -> str:
+  """Gỡ băng file âm thanh MP3/WAV/M4A sang văn bản bằng Groq Whisper-large-v3-turbo."""
+  if not groq_api_key.strip():
+    raise ValueError("Cần có GROQ_API_KEY để gỡ băng file âm thanh.")
+  g_client = Groq(api_key=groq_api_key.strip())
+  transcription = g_client.audio.transcriptions.create(
+      file=(file_name, file_bytes),
+      model="whisper-large-v3-turbo",
+      response_format="text",
+  )
+  return str(transcription).strip()
 # -------------------- 4. TÌM KIẾM ĐA CHIỀU, PYTHON, WORD & VẼ ẢNH --------------------
 def deep_multi_search(
     queries: list[str], tavily_key: str = "", max_per_query: int = 3
@@ -243,7 +308,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V9.5", level=1)
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V11.0", level=1)
   doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
   doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
@@ -338,7 +403,7 @@ def generate_pro_image(prompt_en: str) -> tuple[bytes | None, str]:
       continue
   return None, "Máy chủ vẽ ảnh miễn phí đang bận tạm thời"
 # -------------------- 5. KHỞI TẠO GIAO DIỆN & BỘ NHỚ --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V9.5", page_icon="🧠", layout="wide")
+st.set_page_config(page_title="Siêu Trợ Lý AI V11.0", page_icon="🧠", layout="wide")
 
 if "sessions" not in st.session_state:
   st.session_state.sessions = load_all_sessions()
@@ -347,6 +412,8 @@ if "current_session_id" not in st.session_state:
 if st.session_state.current_session_id not in st.session_state.sessions:
   st.session_state.current_session_id = list(st.session_state.sessions.keys())[0]
 
+if "session_dataframes" not in st.session_state:
+  st.session_state.session_dataframes = {}
 if "website_context" not in st.session_state:
   st.session_state.website_context = ""
 if "website_title" not in st.session_state:
@@ -356,12 +423,22 @@ if "website_url" not in st.session_state:
 if "long_term_memory" not in st.session_state:
   st.session_state.long_term_memory = load_persistent_memory()
 
-current_session = st.session_state.sessions[st.session_state.current_session_id]
+current_sid = st.session_state.current_session_id
+current_session = st.session_state.sessions[current_sid]
+current_session.setdefault("doc_context", "")
+current_session.setdefault("doc_names", [])
+st.session_state.session_dataframes.setdefault(current_sid, {})
+
 st.title(f"🧠 {current_session['title']}")
 st.caption(
-    f"🕒 {get_vietnam_time_str()} | Phiên chat:"
-    f" `{st.session_state.current_session_id}`"
+    f"🕒 {get_vietnam_time_str()} | Hỗ trợ: Văn bản • Ảnh • CAD (DXF) • MP3 • Video MP4"
 )
+
+if current_session["doc_names"]:
+  st.info(
+      "📚 **Tài liệu & Dữ liệu đang ghim trong phiên chat này:** "
+      + ", ".join(current_session["doc_names"])
+  )
 
 # -------------------- 6. SIDEBAR QUẢN LÝ ĐẦU MỤC & CẤU HÌNH --------------------
 with st.sidebar:
@@ -375,6 +452,8 @@ with st.sidebar:
         "title": "Cuộc trò chuyện mới",
         "created_at": get_vietnam_time_str(),
         "messages": [],
+        "doc_context": "",
+        "doc_names": [],
     }
     st.session_state.current_session_id = new_id
     save_all_sessions(st.session_state.sessions)
@@ -384,8 +463,9 @@ with st.sidebar:
   session_ids = list(st.session_state.sessions.keys())[::-1]
   for sid in session_ids:
     s_info = st.session_state.sessions[sid]
-    is_active = sid == st.session_state.current_session_id
-    btn_label = f"{'🟢' if is_active else '🗨️'} {s_info['title'][:26]}"
+    is_active = sid == current_sid
+    doc_badge = " 📎" if s_info.get("doc_names") else ""
+    btn_label = f"{'🟢' if is_active else '🗨️'} {s_info['title'][:23]}{doc_badge}"
 
     c_chat, c_del = st.columns([4.2, 1.0])
     with c_chat:
@@ -396,12 +476,21 @@ with st.sidebar:
       if len(st.session_state.sessions) > 1:
         if st.button("🗑️", key=f"del_{sid}", help="Xóa cuộc trò chuyện này"):
           del st.session_state.sessions[sid]
-          if st.session_state.current_session_id == sid:
+          st.session_state.session_dataframes.pop(sid, None)
+          if current_sid == sid:
             st.session_state.current_session_id = list(
                 st.session_state.sessions.keys()
             )[0]
           save_all_sessions(st.session_state.sessions)
           st.rerun()
+
+  if current_session["doc_names"]:
+    if st.button("🧹 Gỡ tài liệu khỏi phiên chat này", use_container_width=True):
+      current_session["doc_context"] = ""
+      current_session["doc_names"] = []
+      st.session_state.session_dataframes[current_sid] = {}
+      save_all_sessions(st.session_state.sessions)
+      st.rerun()
 
   with st.expander("💾 Sao lưu / Khôi phục Lịch sử Chat"):
     st.download_button(
@@ -462,10 +551,9 @@ with st.sidebar:
           " cáo, bài phát biểu với văn phong chuẩn mực, mạch lạc, giàu sức"
           " thuyết phục và sẵn sàng để gửi đi ngay."
       ),
-      "💻 Kỹ sư Lập trình & Dữ liệu": (
-          "Bạn là Kỹ sư Phần mềm & Khoa học Dữ liệu cao cấp. Viết code tối"
-          " ưu, sạch lỗi, giải thích rõ kiến trúc và luôn tự chạy Python kiểm"
-          " chứng số liệu khi cần."
+      "💻 Kỹ sư Lập trình, CAD & Dữ liệu": (
+          "Bạn là Kỹ sư Phần mềm, Kiến trúc/CAD và Khoa học Dữ liệu cao cấp."
+          " Phân tích chuẩn xác thông số bản vẽ kỹ thuật, code và số liệu."
       ),
   }
   selected_role = st.selectbox(
@@ -482,6 +570,16 @@ with st.sidebar:
       "Bộ não ưu tiên:", model_options, index=0 if groq_key else 1
   )
 
+  st.divider()
+  deep_reasoning_mode = st.toggle(
+      "🧠 Chế độ Suy nghĩ sâu (Tự phản biện 2 vòng)",
+      value=False,
+      help=(
+          "Tắt để trả lời tức thì. Bật khi gặp bài toán khó hoặc hồ sơ phức"
+          " tạp: AI sẽ suy luận từng bước và tự phản biện sửa lỗi trước khi trả"
+          " lời."
+      ),
+  )
   auto_search_enabled = st.toggle("🌐 Nghiên cứu đa chiều Internet", value=True)
   python_interpreter_mode = st.toggle(
       "🐍 Tự tính toán Python & biểu đồ", value=True
@@ -532,7 +630,7 @@ for idx, msg in enumerate(active_messages):
           data=msg["art_bytes"],
           file_name=f"ai_art_{idx}.png",
           mime="image/png",
-          key=f"hist_art_{st.session_state.current_session_id}_{idx}",
+          key=f"hist_art_{current_sid}_{idx}",
       )
     if msg["role"] == "assistant" and msg["content"]:
       col_dl1, col_dl2, _ = st.columns([1.6, 1.6, 4.8])
@@ -542,7 +640,7 @@ for idx, msg in enumerate(active_messages):
             data=create_word_file(msg["content"]),
             file_name=f"tro_ly_ai_{idx}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            key=f"dl_w_{st.session_state.current_session_id}_{idx}",
+            key=f"dl_w_{current_sid}_{idx}",
         )
       with col_dl2:
         st.download_button(
@@ -550,12 +648,12 @@ for idx, msg in enumerate(active_messages):
             data=msg["content"].encode("utf-8"),
             file_name=f"tro_ly_ai_{idx}.txt",
             mime="text/plain",
-            key=f"dl_t_{st.session_state.current_session_id}_{idx}",
+            key=f"dl_t_{current_sid}_{idx}",
         )
 
-# -------------------- 8. KHUNG CHAT ĐA PHƯƠNG TIỆN (DÁN ẢNH & ĐÍNH KÈM FILE) --------------------
+# -------------------- 8. KHUNG CHAT ĐA PHƯƠNG TIỆN (CAD, MP3, VIDEO, ẢNH, TÀI LIỆU) --------------------
 chat_submission = st.chat_input(
-    "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc bấm nút đính kèm file...",
+    "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc đính kèm CAD (.dxf), MP3, Video MP4, PDF, Excel...",
     accept_file="multiple",
     file_type=[
         "png",
@@ -569,6 +667,15 @@ chat_submission = st.chat_input(
         "csv",
         "py",
         "md",
+        "dxf",
+        "dwg",
+        "mp3",
+        "wav",
+        "m4a",
+        "ogg",
+        "mp4",
+        "mov",
+        "avi",
     ],
 )
 
@@ -579,11 +686,12 @@ if chat_submission:
   if not user_input and not attached_files:
     st.stop()
   if not user_input and attached_files:
-    user_input = "Hãy phân tích chi tiết các tệp / hình ảnh tôi vừa gửi."
+    user_input = "Hãy phân tích chi tiết các tệp / phương tiện tôi vừa gửi."
 
-  doc_context = ""
+  doc_context = current_session.get("doc_context", "")
+  dataframes_dict = st.session_state.session_dataframes.get(current_sid, {})
   uploaded_images = []
-  dataframes_dict = {}
+  uploaded_videos = []
   attached_names = []
 
   for file in attached_files:
@@ -592,14 +700,49 @@ if chat_submission:
     try:
       if fname.endswith((".png", ".jpg", ".jpeg", ".webp")):
         uploaded_images.append((file.name, Image.open(file)))
+
+      elif fname.endswith(".dwg"):
+        st.warning(
+            f"⚠️ Tệp `{file.name}` là định dạng nhị phân đóng `.dwg`. Trong"
+            " AutoCAD, bạn hãy chọn **Save As -> AutoCAD DXF (.dxf)** hoặc"
+            " xuất ra **PDF** rồi gửi lại để AI đọc toàn bộ thông số nhé!"
+        )
+
+      elif fname.endswith(".dxf"):
+        with st.spinner(f"📐 Đang trích xuất bản vẽ kỹ thuật CAD: {file.name}..."):
+          cad_text = parse_dxf_cad_file(file.getvalue())
+          doc_context += f"\n--- BẢN VẼ CAD [{file.name}] ---\n{cad_text}\n"
+          if file.name not in current_session["doc_names"]:
+            current_session["doc_names"].append(file.name)
+
+      elif fname.endswith((".mp3", ".wav", ".m4a", ".ogg")):
+        with st.spinner(f"🎙️ Đang gỡ băng âm thanh: {file.name}..."):
+          transcript = transcribe_audio_groq(
+              file.name, file.getvalue(), groq_key
+          )
+          doc_context += (
+              f"\n--- NỘI DUNG GỠ BĂNG ÂM THANH [{file.name}] ---\n{transcript}\n"
+          )
+          if file.name not in current_session["doc_names"]:
+            current_session["doc_names"].append(file.name)
+
+      elif fname.endswith((".mp4", ".mov", ".avi")):
+        uploaded_videos.append((file.name, file.getvalue()))
+
       elif fname.endswith(".pdf"):
         reader = PdfReader(file)
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
         doc_context += f"\n--- PDF: {file.name} ---\n{text}\n"
+        if file.name not in current_session["doc_names"]:
+          current_session["doc_names"].append(file.name)
+
       elif fname.endswith(".docx"):
         doc = Document(file)
         text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
         doc_context += f"\n--- WORD: {file.name} ---\n{text}\n"
+        if file.name not in current_session["doc_names"]:
+          current_session["doc_names"].append(file.name)
+
       elif fname.endswith(".xlsx"):
         excel_file = pd.ExcelFile(file)
         for sheet in excel_file.sheet_names:
@@ -607,19 +750,30 @@ if chat_submission:
           key_name = f"{file.name}_{sheet}"
           dataframes_dict[key_name] = df
           doc_context += (
-              f"\n--- EXCEL [{key_name}] ---\n{df.head(25).to_string()}\n"
+              f"\n--- EXCEL [{key_name}] ---\n{df.head(30).to_string()}\n"
           )
+        if file.name not in current_session["doc_names"]:
+          current_session["doc_names"].append(file.name)
+
       elif fname.endswith(".csv"):
         df = pd.read_csv(file)
         dataframes_dict[file.name] = df
         doc_context += (
-            f"\n--- CSV [{file.name}] ---\n{df.head(25).to_string()}\n"
+            f"\n--- CSV [{file.name}] ---\n{df.head(30).to_string()}\n"
         )
+        if file.name not in current_session["doc_names"]:
+          current_session["doc_names"].append(file.name)
+
       else:
         text = file.getvalue().decode("utf-8", errors="ignore")
         doc_context += f"\n--- FILE: {file.name} ---\n{text}\n"
+        if file.name not in current_session["doc_names"]:
+          current_session["doc_names"].append(file.name)
     except Exception as exc:
-      st.error(f"Lỗi đọc tệp {file.name}: {exc}")
+      st.error(f"Lỗi xử lý tệp {file.name}: {exc}")
+
+  current_session["doc_context"] = doc_context[:80000]
+  st.session_state.session_dataframes[current_sid] = dataframes_dict
 
   display_user_msg = user_input
   if attached_names:
@@ -640,7 +794,7 @@ if chat_submission:
     st.markdown(display_user_msg)
     for img_name, img_obj in uploaded_images:
       st.image(img_obj, caption=img_name, width=300)
-  client = genai.Client(api_key=gemini_key)
+client = genai.Client(api_key=gemini_key)
   gemini_models = [
       "gemini-3.5-flash-lite",
       "gemini-3.5-flash",
@@ -655,10 +809,11 @@ if chat_submission:
   need_draw = False
   image_prompt_en = ""
 
-  if not uploaded_images:
+  if not uploaded_images and not uploaded_videos:
     router_prompt = (
         f"Thời gian: {get_vietnam_time_str()}.\n"
         f"Trí nhớ hiện có: '{st.session_state.long_term_memory}'\n"
+        f"Tài liệu đang mở trong phiên chat: {current_session['doc_names']}\n"
         f"Câu nói mới: '{user_input}'\n"
         "Trả về ĐÚNG JSON sau (không giải thích):\n"
         '{"search": true/false, "queries": ["từ khóa 1", "từ khóa 2"],'
@@ -668,7 +823,7 @@ if chat_submission:
         ' ngắn gọn 4-6 từ cho cuộc trò chuyện này"}\n'
         "Quy tắc:\n"
         "- search=true KHI hỏi tin tức mới, số lượng, giá cả, lãnh đạo, quy"
-        " định pháp luật, sự kiện thực tế.\n"
+        " định pháp luật, sự kiện thực tế bên ngoài tài liệu.\n"
         "- python=true KHI tính toán số học phức tạp, thống kê Excel/CSV hoặc"
         " vẽ biểu đồ.\n"
         "- draw=true KHI yêu cầu vẽ tranh, tạo hình ảnh minh họa."
@@ -794,15 +949,14 @@ if chat_submission:
       generated_art_bytes, art_engine_used = generate_pro_image(image_prompt_en)
       if not generated_art_bytes:
         st.warning(f"⚠️ {art_engine_used}")
-
-  # BƯỚC 3: TỔNG HỢP LUẬT CHƠI & NGỮ CẢNH
+# BƯỚC 3: TỔNG HỢP LUẬT CHƠI & NGỮ CẢNH
   base_persona = expert_personas[selected_role]
   full_instruction = (
       f"{base_persona}\n"
       "QUY TẮC CỐT LÕI:\n"
       "1. Thời gian thực hiện tại là: " + get_vietnam_time_str() + ".\n"
-      "2. Luôn bám sát lịch sử cuộc trò chuyện hiện tại để hiểu mạch hội thoại"
-      " liên tục của người dùng.\n"
+      "2. Luôn bám sát lịch sử cuộc trò chuyện hiện tại và toàn bộ tài liệu,"
+      " bản vẽ CAD, nội dung gỡ băng âm thanh đang ghim trong phiên chat này.\n"
       "3. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
       " dữ liệu mới nhất này, đối chiếu kỹ số liệu và gắn link URL cụ thể"
       " vào từng ý.\n"
@@ -814,9 +968,15 @@ if chat_submission:
         f"\nGhi nhớ về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
     )
   if doc_context:
-    full_instruction += f"\nTài liệu đính kèm:\n{doc_context[:80000]}\n"
+    full_instruction += (
+        "\n--- TÀI LIỆU / CAD / ÂM THANH ĐANG GHIM TRONG PHIÊN CHAT ---\n"
+        + doc_context[:80000]
+        + "\n"
+    )
   if st.session_state.website_context:
-    full_instruction += f"\nWebsite đang đọc:\n{st.session_state.website_context}\n"
+    full_instruction += (
+        f"\nWebsite đang đọc:\n{st.session_state.website_context}\n"
+    )
   if auto_sources_text:
     full_instruction += f"\nDữ liệu Internet:\n{auto_sources_text}\n"
   if python_exec_result:
@@ -826,16 +986,73 @@ if chat_submission:
         f"\n[Hệ thống đã vẽ xong ảnh minh họa bằng {art_engine_used}. Hãy giới"
         " thiệu ngắn gọn bức ảnh này.]\n"
     )
-# BƯỚC 4: XUẤT CÂU TRẢ LỜI & LƯU VÀO PHIÊN CHAT HIỆN TẠI
+
+  # BƯỚC 4: CHẾ ĐỘ SUY NGHĨ SÂU (NẾU BẬT) & XUẤT CÂU TRẢ LỜI
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
     success = False
 
+    if deep_reasoning_mode:
+      with st.status(
+          "🧠 Đang suy luận từng bước & tự phản biện kiểm tra lỗi...",
+          expanded=False,
+      ) as think_box:
+        draft_analysis = ""
+        if groq_key and len(full_instruction) < 16000:
+          try:
+            g_client = Groq(api_key=groq_key)
+            d_res = g_client.chat.completions.create(
+                model="llama-3.3-70b-versatile",
+                messages=[
+                    {"role": "system", "content": full_instruction},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Phân tích nháp và chỉ ra các bẫy/rủi ro tiềm ẩn"
+                            f" cho yêu cầu: {user_input}"
+                        ),
+                    },
+                ],
+                temperature=0.4,
+                max_tokens=1000,
+            )
+            draft_analysis = d_res.choices[0].message.content or ""
+          except Exception:
+            pass
+
+        if not draft_analysis:
+          try:
+            d_res = client.models.generate_content(
+                model="gemini-3.5-flash",
+                contents=(
+                    f"{full_instruction}\n\nHãy phân tích nháp và kiểm tra mọi"
+                    f" khía cạnh/rủi ro của yêu cầu: {user_input}"
+                ),
+            )
+            draft_analysis = d_res.text or ""
+          except Exception:
+            pass
+
+        if draft_analysis:
+          full_instruction += (
+              "\n\n--- BẢN SUY LUẬN NHÁP & TỰ PHẢN BIỆN NỘI BỘ ---\n"
+              "Hãy rà soát bản phân tích nháp dưới đây, loại bỏ mọi sai sót"
+              " hoặc suy diễn thiếu căn cứ, chắt lọc những điểm sắc bén nhất"
+              " để viết ra câu trả lời hoàn chỉnh cuối cùng (không nhắc lại"
+              " quá trình nháp):\n"
+              + draft_analysis
+          )
+        think_box.update(
+            label="✅ Đã hoàn tất suy luận sâu & kiểm chứng chéo!",
+            state="complete",
+        )
+# Nhánh 1: Groq Llama-3.3-70B (Siêu tốc - chỉ dùng khi không đính kèm ảnh/video)
     if (
         model_choice.startswith("groq-")
         and groq_key
         and not uploaded_images
+        and not uploaded_videos
         and len(full_instruction) < 18000
     ):
       try:
@@ -882,16 +1099,17 @@ if chat_submission:
       except Exception:
         pass
 
+    # Nhánh 2: Google Gemini (Xử lý Video MP4, Hình ảnh, Tài liệu dài & Dự phòng)
     if not success:
       chat_history = []
+      uploaded_video_refs = []
+
       for i, message in enumerate(active_messages):
         role = "user" if message["role"] == "user" else "model"
         parts = [types.Part.from_text(text=message["content"])]
-        if (
-            i == len(active_messages) - 1
-            and role == "user"
-            and uploaded_images
-        ):
+
+        if i == len(active_messages) - 1 and role == "user":
+          # Đính kèm hình ảnh
           for _, img_obj in uploaded_images:
             img_byte_arr = BytesIO()
             img_obj.save(img_byte_arr, format="PNG")
@@ -900,6 +1118,29 @@ if chat_submission:
                     data=img_byte_arr.getvalue(), mime_type="image/png"
                 )
             )
+
+          # Tải video lên Gemini File API để AI xem và nghe trực tiếp
+          if uploaded_videos:
+            with st.spinner("🎬 Đang tải video lên bộ xử lý hình ảnh Gemini..."):
+              for v_name, v_bytes in uploaded_videos:
+                suffix = os.path.splitext(v_name)[1] or ".mp4"
+                with tempfile.NamedTemporaryFile(
+                    delete=False, suffix=suffix
+                ) as tmp_v:
+                  tmp_v.write(v_bytes)
+                  tmp_v_path = tmp_v.name
+                try:
+                  g_file = client.files.upload(file=tmp_v_path)
+                  # Đợi video xử lý xong trên máy chủ Google
+                  while g_file.state.name == "PROCESSING":
+                    time.sleep(2)
+                    g_file = client.files.get(name=g_file.name)
+                  parts.append(g_file)
+                  uploaded_video_refs.append(g_file.name)
+                finally:
+                  if os.path.exists(tmp_v_path):
+                    os.remove(tmp_v_path)
+
         chat_history.append(types.Content(role=role, parts=parts))
 
       priority_models = (
@@ -944,6 +1185,14 @@ if chat_submission:
           })
           save_all_sessions(st.session_state.sessions)
           success = True
+
+          # Dọn dẹp file video tạm trên cloud sau khi phân tích xong
+          for ref_name in uploaded_video_refs:
+            try:
+              client.files.delete(name=ref_name)
+            except Exception:
+              pass
+
           st.rerun()
         except Exception as exc:
           if any(
