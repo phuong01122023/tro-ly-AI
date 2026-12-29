@@ -14,3 +14,4 @@ groq
 openai
 huggingface_hub
 ezdxf
+youtube-transcript-api
