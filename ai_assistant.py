@@ -642,7 +642,7 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
   if need_draw and image_prompt_en:
     with st.spinner("🎨 Đang sáng tạo hình ảnh sắc nét (FLUX.1)..."):
       generated_art_bytes, art_engine_used = generate_pro_image(
-          image_prompt_en, gemini_api_key=gemini_key, hf_api_key=hf_key
+          image_prompt_en, gemini_api_key=gemini_key
       )
       if not generated_art_bytes:
         st.warning(
