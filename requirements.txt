@@ -11,3 +11,4 @@ pandas
 matplotlib
 tavily-python
 groq
+openai
