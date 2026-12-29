@@ -254,6 +254,7 @@ def generate_pro_image(
     for model_id in hf_models:
       try:
         api_url = f"https://huggingface.co{model_id}"
+
         res = requests.post(
             api_url,
             headers=headers,
