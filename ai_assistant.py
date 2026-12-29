@@ -156,9 +156,12 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     except Exception:
       pass
 
-    # Lớp 2: Nếu video tắt phụ đề hoặc bị chặn IP, tự động lấy Tiêu đề & Mô tả chi tiết
+    # Lớp 2: Nếu video tắt phụ đề hoặc bị chặn IP, tự động lấy Tiêu đề & Kênh qua oEmbed chuẩn
     try:
-      oembed_url = f"https://youtube.com{video_id}&format=json"
+      oembed_url = (
+          "https://youtube.com"
+          f"https://youtube.com{video_id}&format=json"
+      )
       o_res = requests.get(oembed_url, timeout=10).json()
       yt_title = o_res.get("title", "Video YouTube")
       yt_author = o_res.get("author_name", "")
