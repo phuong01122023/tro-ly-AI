@@ -483,17 +483,24 @@ if user_input := st.chat_input("Hỏi ngay — Phản hồi tốc độ ánh sá
 
   if not uploaded_images:
     router_prompt = (
-        f"Thời gian: {get_vietnam_time_str()}.\n"
+        f"Thời gian hiện tại: {get_vietnam_time_str()}.\n"
         f"Trí nhớ hiện có: '{st.session_state.long_term_memory}'\n"
         f"Câu nói mới của người dùng: '{user_input}'\n"
         "Trả về ĐÚNG JSON sau (không giải thích):\n"
         '{"search": true/false, "keyword": "từ khóa tìm kiếm nếu search=true",'
         ' "python": true/false, "new_fact": "thông tin cá nhân/sở thích mới'
         ' rút ra từ câu nói (để rỗng nếu không có)"}\n'
-        "Quy tắc: search=true CHỈ KHI hỏi tin tức mới, giá cả, sự kiện thực"
-        " tế. python=true CHỈ KHI tính toán số học phức tạp, thống kê"
-        " Excel/CSV hoặc vẽ biểu đồ."
+        "QUY TẮC BẮT BUỘC VỀ TÌM KIẾM (search):\n"
+        "- Đặt search=true NGAY LẬP TỨC nếu câu hỏi có các từ như: 'hiện nay',"
+        " 'hiện có', 'mới nhất', 'bây giờ', 'bao nhiêu', 'năm 2025', 'năm"
+        " 2026', hoặc hỏi về số lượng tỉnh thành, lãnh đạo, luật pháp, giá cả,"
+        " tin tức, sự kiện thực tế.\n"
+        "- Chỉ đặt search=false khi câu hỏi thuần túy là chào hỏi, dịch thuật,"
+        " viết văn, lập trình hoặc giải toán.\n"
+        "- python=true CHỈ KHI tính toán số học phức tạp, thống kê Excel/CSV"
+        " hoặc vẽ biểu đồ."
     )
+
     router_raw = ""
     if groq_key:
       try:
