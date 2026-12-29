@@ -137,6 +137,24 @@ def validate_public_url(url: str) -> str:
 
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
+  yt_match = re.search(
+      r"(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]{11})",
+      current_url,
+  )
+  if yt_match:
+    video_id = yt_match.group(1)
+    try:
+      from youtube_transcript_api import YouTubeTranscriptApi
+      transcript_list = YouTubeTranscriptApi.get_transcript(
+          video_id, languages=["vi", "en"]
+      )
+      full_transcript = " ".join([item["text"] for item in transcript_list])
+      return f"YouTube Video ({video_id})", full_transcript[:35000]
+    except Exception as yt_err:
+      raise ValueError(
+          f"Không lấy được phụ đề YouTube này (có thể video tắt phụ đề): {yt_err}"
+      )
+
   headers = {
       "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/11.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
