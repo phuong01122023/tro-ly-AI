@@ -248,7 +248,9 @@ def generate_pro_image(
 
   hf_models = [
       "black-forest-labs/FLUX.1-schnell",
-      "stabilityai/stable-diffusion-xl-base-1.0",
+      "black-forest-labs/FLUX.1-dev",
+      "stabilityai/stable-diffusion-3.5-large",
+      "stabilityai/stable-diffusion-3.5-large-turbo",
   ]
   headers = {
       "Authorization": f"Bearer {hf_api_key.strip()}",
