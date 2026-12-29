@@ -230,11 +230,13 @@ def execute_ai_python_code(
     )
   except Exception as exc:
     return f"Lỗi Python: {exc}", None
-
 def generate_pro_image(
     prompt_en: str, gemini_api_key: str, hf_api_key: str = ""
 ) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh chất lượng cao qua Hugging Face FLUX.1 (Miễn phí, ổn định 100%)."""
+  """Tạo hình ảnh chất lượng cao qua Hugging Face Router (FLUX.1)."""
+  if not hf_api_key.strip():
+    return None, "Chưa đọc được HF_API_KEY từ Secrets (Kiểm tra lại Phần 3 và Secrets)"
+
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt:
     clean_prompt = "beautiful Vietnamese woman wearing white ao dai, photorealistic"
@@ -244,27 +246,36 @@ def generate_pro_image(
       "8k resolution, sharp focus, photorealistic"
   )
 
-  # 1. Ưu tiên dùng Hugging Face FLUX.1-schnell (Nhanh, siêu nét, không bị chặn IP)
-  if hf_api_key.strip():
-    hf_models = [
-        "black-forest-labs/FLUX.1-schnell",
-        "stabilityai/stable-diffusion-xl-base-1.0",
-    ]
-    headers = {"Authorization": f"Bearer {hf_api_key.strip()}"}
-    for model_id in hf_models:
-      try:
-        api_url = f"https://huggingface.co{model_id}"
+  hf_models = [
+      "black-forest-labs/FLUX.1-schnell",
+      "stabilityai/stable-diffusion-xl-base-1.0",
+  ]
+  headers = {
+      "Authorization": f"Bearer {hf_api_key.strip()}",
+      "Content-Type": "application/json",
+  }
 
-        res = requests.post(
-            api_url,
-            headers=headers,
-            json={"inputs": enhanced_prompt},
-            timeout=45,
-        )
-        if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
-          return res.content, f"HuggingFace ({model_id.split('/')[-1]})"
-      except Exception:
-        continue
+  last_status = ""
+  for model_id in hf_models:
+    try:
+      # Ghép chuỗi URL chuẩn của Hugging Face Inference Router
+      base_router = "https://huggingface.co"
+      api_url = base_router + model_id
+      res = requests.post(
+          api_url,
+          headers=headers,
+          json={"inputs": enhanced_prompt},
+          timeout=50,
+      )
+      if res.status_code == 200 and "image" in res.headers.get("Content-Type", ""):
+        return res.content, f"HuggingFace ({model_id.split('/')[-1]})"
+      else:
+        last_status = f"Mã lỗi {res.status_code}: {res.text[:120]}"
+    except Exception as e:
+      last_status = str(e)
+      continue
+
+  return None, last_status
 
   # 2. Dự phòng bằng Pollinations AI
   try:
