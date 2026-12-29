@@ -957,10 +957,16 @@ if chat_submission:
       "1. Thời gian thực hiện tại là: " + get_vietnam_time_str() + ".\n"
       "2. Luôn bám sát lịch sử cuộc trò chuyện hiện tại và toàn bộ tài liệu,"
       " bản vẽ CAD, nội dung gỡ băng âm thanh đang ghim trong phiên chat này.\n"
-      "3. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
+      "3. KHI PHÂN TÍCH LỖI CODE HOẶC ẢNH CHỤP MÀN HÌNH LỖI: Phải chỉ rõ"
+      " nguyên nhân gốc rễ ngay câu đầu tiên, chỉ định chính xác số dòng,"
+      " cách căn chỉnh thẳng hàng cột dọc với dòng phía trên/dưới bằng mắt"
+      " thường, và cung cấp đoạn code mẫu đã sửa chuẩn xác để người dùng"
+      " copy dán đè ngay (nếu người dùng có đính kèm file code, hãy đối chiếu"
+      " trực tiếp với nội dung file đó).\n"
+      "4. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
       " dữ liệu mới nhất này, đối chiếu kỹ số liệu và gắn link URL cụ thể"
       " vào từng ý.\n"
-      "4. Luôn kết thúc câu trả lời bằng mục ngắn '💡 Gợi ý tiếp theo:' để hỏi"
+      "5. Luôn kết thúc câu trả lời bằng mục ngắn '💡 Gợi ý tiếp theo:' để hỏi"
       " lại làm rõ nhu cầu hoặc đề xuất 2 bước hành động thiết thực.\n"
   )
   if st.session_state.long_term_memory.strip():
