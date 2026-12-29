@@ -21,9 +21,11 @@ from google import genai
 from google.genai import types
 from groq import Groq
 import matplotlib.pyplot as plt
+from moviepy import VideoFileClip
 from openai import OpenAI
 import openpyxl
 import pandas as pd
+import pdfplumber
 from PIL import Image
 from pypdf import PdfReader
 import requests
@@ -48,7 +50,6 @@ def get_vietnam_time_str() -> str:
       f"{days_vn[now.weekday()]}, ngày {now.strftime('%d/%m/%Y')}, lúc"
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
-
 # -------------------- 2. HỆ THỐNG LƯU TRỮ ĐA CUỘC TRÒ CHUYỆN --------------------
 SESSIONS_FILE = "chat_sessions_v12.json"
 MEMORY_FILE = "long_term_memory_v12.json"
@@ -163,7 +164,7 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     )
 
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/12.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/12.5)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -302,7 +303,7 @@ def text_to_speech_vietnamese(
     return result_bytes if result_bytes else None
   except Exception:
     return None
-# -------------------- 5. TÌM KIẾM ĐA CHIỀU, PYTHON, WORD & VẼ ẢNH --------------------
+# -------------------- 5. TÌM KIẾM, PYTHON, XUẤT WORD & VẼ ẢNH --------------------
 def deep_multi_search(
     queries: list[str], tavily_key: str = "", max_per_query: int = 3
 ) -> tuple[list[dict], str]:
@@ -363,7 +364,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V12.0", level=1)
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V12.5", level=1)
   doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
   doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
@@ -457,8 +458,153 @@ def generate_pro_image(prompt_en: str) -> tuple[bytes | None, str]:
     except Exception:
       continue
   return None, "Máy chủ vẽ ảnh miễn phí đang bận tạm thời"
+def convert_attached_files(
+    attached_files: list, user_command: str
+) -> list[tuple[str, bytes, str]]:
+  """Chuyển đổi PDF -> Word/Excel, Đổi đuôi/Nén ảnh, Tách MP3 từ Video."""
+  cmd = user_command.lower()
+  converted_outputs = []
+
+  for file in attached_files:
+    fname = file.name
+    fname_lower = fname.lower()
+    base_name = os.path.splitext(fname)[0]
+    raw_bytes = file.getvalue()
+
+    try:
+      # 1. PDF SANG WORD (.DOCX)
+      if fname_lower.endswith(".pdf") and any(
+          k in cmd
+          for k in ["sang word", "thành word", "ra word", ".docx", "chuyển word"]
+      ):
+        reader = PdfReader(BytesIO(raw_bytes))
+        doc = Document()
+        doc.add_heading(f"Tài liệu chuyển đổi từ: {fname}", level=1)
+        for i, page in enumerate(reader.pages, start=1):
+          txt = page.extract_text() or ""
+          if txt.strip():
+            doc.add_paragraph(txt)
+          if i < len(reader.pages):
+            doc.add_page_break()
+        buf = BytesIO()
+        doc.save(buf)
+        converted_outputs.append((
+            f"{base_name}_converted.docx",
+            buf.getvalue(),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ))
+
+      # 2. PDF SANG EXCEL (.XLSX)
+      elif fname_lower.endswith(".pdf") and any(
+          k in cmd
+          for k in [
+              "sang excel",
+              "thành excel",
+              "ra excel",
+              ".xlsx",
+              "chuyển excel",
+          ]
+      ):
+        buf = BytesIO()
+        with pdfplumber.open(BytesIO(raw_bytes)) as pdf:
+          with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            has_table = False
+            for idx, page in enumerate(pdf.pages, start=1):
+              tables = page.extract_tables()
+              for t_idx, table in enumerate(tables, start=1):
+                if table and len(table) > 1:
+                  df = pd.DataFrame(table[1:], columns=table[0])
+                  df.to_excel(
+                      writer, sheet_name=f"Trang_{idx}_Bang_{t_idx}", index=False
+                  )
+                  has_table = True
+            if not has_table:
+              lines = []
+              for page in pdf.pages:
+                for line in (page.extract_text() or "").splitlines():
+                  if line.strip():
+                    lines.append({"Nội dung trích xuất": line.strip()})
+              pd.DataFrame(lines or [{"Nội dung": "Trống"}]).to_excel(
+                  writer, sheet_name="Du_Lieu_PDF", index=False
+              )
+        converted_outputs.append((
+            f"{base_name}_converted.xlsx",
+            buf.getvalue(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ))
+
+      # 3. ĐỔI ĐUÔI ẢNH & NÉN NHẸ DUNG LƯỢNG
+      elif fname_lower.endswith((".png", ".jpg", ".jpeg", ".webp")) and any(
+          k in cmd
+          for k in [
+              "đổi đuôi",
+              "sang jpg",
+              "sang png",
+              "sang webp",
+              "nén ảnh",
+              "giảm dung lượng",
+          ]
+      ):
+        img = Image.open(BytesIO(raw_bytes))
+        buf = BytesIO()
+        if "png" in cmd:
+          img.save(buf, format="PNG", optimize=True)
+          converted_outputs.append(
+              (f"{base_name}_new.png", buf.getvalue(), "image/png")
+          )
+        elif "webp" in cmd:
+          img.save(buf, format="WEBP", quality=80)
+          converted_outputs.append(
+              (f"{base_name}_new.webp", buf.getvalue(), "image/webp")
+          )
+        else:
+          if img.mode in ("RGBA", "P"):
+            img = img.convert("RGB")
+          img.save(buf, format="JPEG", quality=75, optimize=True)
+          converted_outputs.append(
+              (f"{base_name}_compressed.jpg", buf.getvalue(), "image/jpeg")
+          )
+
+      # 4. TÁCH ÂM THANH MP3 TỪ VIDEO
+      elif fname_lower.endswith((".mp4", ".mov", ".avi")) and any(
+          k in cmd
+          for k in [
+              "tách âm thanh",
+              "tách nhạc",
+              "sang mp3",
+              "thành mp3",
+              "ra mp3",
+              "audio",
+          ]
+      ):
+        suffix = os.path.splitext(fname)[1] or ".mp4"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_v:
+          tmp_v.write(raw_bytes)
+          v_path = tmp_v.name
+        mp3_path = v_path + ".mp3"
+        try:
+          clip = VideoFileClip(v_path)
+          if clip.audio is not None:
+            clip.audio.write_audiofile(mp3_path, logger=None)
+            clip.close()
+            with open(mp3_path, "rb") as f_mp3:
+              converted_outputs.append(
+                  (f"{base_name}_audio.mp3", f_mp3.read(), "audio/mpeg")
+              )
+          else:
+            clip.close()
+        finally:
+          if os.path.exists(v_path):
+            os.remove(v_path)
+          if os.path.exists(mp3_path):
+            os.remove(mp3_path)
+
+    except Exception as conv_err:
+      st.error(f"Lỗi chuyển đổi tệp {fname}: {conv_err}")
+
+  return converted_outputs
 # -------------------- 6. KHỞI TẠO GIAO DIỆN & BỘ NHỚ --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V12.0", page_icon="🧠", layout="wide")
+st.set_page_config(page_title="Siêu Trợ Lý AI V12.5", page_icon="🧠", layout="wide")
 
 if "sessions" not in st.session_state:
   st.session_state.sessions = load_all_sessions()
@@ -486,7 +632,7 @@ st.session_state.session_dataframes.setdefault(current_sid, {})
 
 st.title(f"🧠 {current_session['title']}")
 st.caption(
-    f"🕒 {get_vietnam_time_str()} | Giọng nói 2 chiều • CAD • MP3 • Video • Tài liệu"
+    f"🕒 {get_vietnam_time_str()} | Giọng nói 2 chiều • Chuyển đổi File • CAD • Video"
 )
 
 if current_session["doc_names"]:
@@ -569,7 +715,7 @@ with st.sidebar:
           st.success("Đã khôi phục toàn bộ lịch sử!")
       except Exception:
         st.error("File lịch sử không hợp lệ.")
-  # Vẫn nằm trong khối `with st.sidebar:` (thụt lề 2 dấu cách)
+# Vẫn nằm trong khối `with st.sidebar:` (thụt lề 2 dấu cách)
   st.divider()
   st.header("🎛️ Bộ Não & Công Cụ")
 
@@ -725,7 +871,7 @@ for idx, msg in enumerate(active_messages):
 voice_prompt_audio = st.audio_input("🎙️ Bấm micro để nói trực tiếp với AI:")
 
 chat_submission = st.chat_input(
-    "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc đính kèm CAD (.dxf), MP3, Video MP4, PDF, Excel...",
+    "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc đính kèm PDF, Word, Excel, CAD, MP3, Video...",
     accept_file="multiple",
     file_type=[
         "png",
@@ -777,6 +923,17 @@ if chat_submission or voice_prompt_audio:
   uploaded_images = []
   uploaded_videos = []
   attached_names = []
+
+  converted_files_ready = []
+  if attached_files:
+    with st.spinner("🔄 Đang kiểm tra & thực hiện chuyển đổi định dạng tệp..."):
+      converted_files_ready = convert_attached_files(attached_files, user_input)
+      if converted_files_ready:
+        names_list = [c[0] for c in converted_files_ready]
+        doc_context += (
+            f"\n[HỆ THỐNG ĐÃ CHUYỂN ĐỔI THÀNH CÔNG CÁC TỆP SAU: {', '.join(names_list)}."
+            " Hãy thông báo ngắn gọn cho người dùng bấm nút tải về ngay bên dưới.]\n"
+        )
 
   for file in attached_files:
     fname = file.name.lower()
@@ -880,7 +1037,7 @@ if chat_submission or voice_prompt_audio:
     st.markdown(display_user_msg)
     for img_name, img_obj in uploaded_images:
       st.image(img_obj, caption=img_name, width=300)
-  # Vẫn nằm trong khối `if chat_submission or voice_prompt_audio:` (thụt lề 2 dấu cách)
+# Vẫn nằm trong khối `if chat_submission or voice_prompt_audio:` (thụt lề 2 dấu cách)
   client = genai.Client(api_key=gemini_key)
   gemini_models = [
       "gemini-3.5-flash-lite",
@@ -896,7 +1053,7 @@ if chat_submission or voice_prompt_audio:
   need_draw = False
   image_prompt_en = ""
 
-  if not uploaded_images and not uploaded_videos:
+  if not uploaded_images and not uploaded_videos and not converted_files_ready:
     router_prompt = (
         f"Thời gian: {get_vietnam_time_str()}.\n"
         f"Trí nhớ hiện có: '{st.session_state.long_term_memory}'\n"
@@ -1176,6 +1333,21 @@ if chat_submission or voice_prompt_audio:
         if generated_art_bytes:
           st.image(generated_art_bytes, caption=art_cap)
 
+        if converted_files_ready:
+          st.success(
+              "✅ Đã chuyển đổi định dạng tệp thành công! Bấm tải về bên dưới:"
+          )
+          for c_idx, (c_name, c_bytes, c_mime) in enumerate(
+              converted_files_ready
+          ):
+            st.download_button(
+                f"📥 Tải tệp: {c_name}",
+                data=c_bytes,
+                file_name=c_name,
+                mime=c_mime,
+                key=f"conv_g_{current_sid}_{len(active_messages)}_{c_idx}",
+            )
+
         active_messages.append({
             "role": "assistant",
             "content": final_text,
@@ -1185,11 +1357,11 @@ if chat_submission or voice_prompt_audio:
         })
         save_all_sessions(st.session_state.sessions)
         success = True
-        st.rerun()
+        if not converted_files_ready:
+          st.rerun()
       except Exception:
         pass
-
-    if not success:
+if not success:
       chat_history = []
       uploaded_video_refs = []
 
@@ -1235,7 +1407,7 @@ if chat_submission or voice_prompt_audio:
                     os.remove(tmp_v_path)
 
         chat_history.append(types.Content(role=role, parts=parts))
-
+# Vẫn nằm trong khối `if not success:` (thụt lề 6 dấu cách)
       priority_models = (
           [model_choice] + gemini_models
           if model_choice.startswith("gemini-")
@@ -1269,6 +1441,22 @@ if chat_submission or voice_prompt_audio:
           if generated_art_bytes:
             st.image(generated_art_bytes, caption=art_cap)
 
+          if converted_files_ready:
+            st.success(
+                "✅ Đã chuyển đổi định dạng tệp thành công! Bấm tải về bên"
+                " dưới:"
+            )
+            for c_idx, (c_name, c_bytes, c_mime) in enumerate(
+                converted_files_ready
+            ):
+              st.download_button(
+                  f"📥 Tải tệp: {c_name}",
+                  data=c_bytes,
+                  file_name=c_name,
+                  mime=c_mime,
+                  key=f"conv_gem_{current_sid}_{len(active_messages)}_{c_idx}",
+              )
+
           active_messages.append({
               "role": "assistant",
               "content": final_text,
@@ -1285,7 +1473,9 @@ if chat_submission or voice_prompt_audio:
             except Exception:
               pass
 
-          st.rerun()
+          if not converted_files_ready:
+            st.rerun()
+          break
         except Exception as exc:
           if any(
               err in str(exc)
