@@ -1141,7 +1141,12 @@ if chat_submission:
                   while g_file.state.name == "PROCESSING":
                     time.sleep(2)
                     g_file = client.files.get(name=g_file.name)
-                  parts.append(g_file)
+                  parts.append(
+                   types.Part.from_uri(
+                       file_uri=g_file.uri,
+                       mime_type=g_file.mime_type or "video/mp4",
+                   )
+               )
                   uploaded_video_refs.append(g_file.name)
                 finally:
                   if os.path.exists(tmp_v_path):
