@@ -3,9 +3,11 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
 import ipaddress
 import json
+import os
 import re
 import socket
 from urllib.parse import quote, urljoin, urlparse
+import uuid
 
 from bs4 import BeautifulSoup
 from ddgs import DDGS
@@ -41,7 +43,62 @@ def get_vietnam_time_str() -> str:
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
 
-# -------------------- 2. ĐỌC WEBSITE AN TOÀN --------------------
+# -------------------- 2. HỆ THỐNG LƯU TRỮ ĐA CUỘC TRÒ CHUYỆN --------------------
+SESSIONS_FILE = "chat_sessions_v9.json"
+MEMORY_FILE = "long_term_memory_v9.json"
+
+def load_all_sessions() -> dict:
+  if os.path.exists(SESSIONS_FILE):
+    try:
+      with open(SESSIONS_FILE, "r", encoding="utf-8") as f:
+        data = json.load(f)
+        if isinstance(data, dict) and data:
+          return data
+    except Exception:
+      pass
+  default_id = str(uuid.uuid4())[:8]
+  return {
+      default_id: {
+          "title": "Cuộc trò chuyện mới",
+          "created_at": get_vietnam_time_str(),
+          "messages": [],
+      }
+  }
+
+def save_all_sessions(sessions: dict) -> None:
+  try:
+    clean_sessions = {}
+    for sid, sdata in sessions.items():
+      clean_msgs = []
+      for m in sdata.get("messages", []):
+        clean_msgs.append({"role": m["role"], "content": m["content"]})
+      clean_sessions[sid] = {
+          "title": sdata.get("title", "Cuộc trò chuyện mới"),
+          "created_at": sdata.get("created_at", ""),
+          "messages": clean_msgs,
+      }
+    with open(SESSIONS_FILE, "w", encoding="utf-8") as f:
+      json.dump(clean_sessions, f, ensure_ascii=False, indent=2)
+  except Exception:
+    pass
+
+def load_persistent_memory() -> str:
+  if os.path.exists(MEMORY_FILE):
+    try:
+      with open(MEMORY_FILE, "r", encoding="utf-8") as f:
+        return json.load(f).get("memory", "")
+    except Exception:
+      pass
+  return ""
+
+def save_persistent_memory(memory_text: str) -> None:
+  try:
+    with open(MEMORY_FILE, "w", encoding="utf-8") as f:
+      json.dump({"memory": memory_text}, f, ensure_ascii=False, indent=2)
+  except Exception:
+    pass
+
+# -------------------- 3. ĐỌC WEBSITE AN TOÀN --------------------
 def is_public_host(hostname: str) -> bool:
   try:
     ip_addresses = [ipaddress.ip_address(hostname)]
@@ -75,7 +132,7 @@ def validate_public_url(url: str) -> str:
 def fetch_website_text(url: str) -> tuple[str, str]:
   current_url = validate_public_url(url)
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/8.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/9.5)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -125,11 +182,10 @@ def fetch_website_text(url: str) -> tuple[str, str]:
         raise ValueError("Trang web trống.")
       return title or current_url, page_text[:35000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
-# -------------------- 3. TÌM KIẾM ĐA CHIỀU, PYTHON, WORD & VẼ ẢNH --------------------
+# -------------------- 4. TÌM KIẾM ĐA CHIỀU, PYTHON, WORD & VẼ ẢNH --------------------
 def deep_multi_search(
     queries: list[str], tavily_key: str = "", max_per_query: int = 3
 ) -> tuple[list[dict], str]:
-  """Tìm kiếm đa chiều qua nhiều từ khóa độc lập, loại bỏ trùng lặp."""
   valid_queries = [q.strip() for q in queries if q and q.strip()][:2]
   if not valid_queries:
     return [], ""
@@ -187,7 +243,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V8.0", level=1)
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V9.5", level=1)
   doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
   doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
@@ -247,7 +303,6 @@ def execute_ai_python_code(
     return f"Lỗi Python: {exc}", None
 
 def generate_pro_image(prompt_en: str) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh miễn phí 100% qua Pollinations AI."""
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
   if not clean_prompt or any(ord(c) > 127 for c in clean_prompt):
     clean_prompt = (
@@ -282,13 +337,16 @@ def generate_pro_image(prompt_en: str) -> tuple[bytes | None, str]:
     except Exception:
       continue
   return None, "Máy chủ vẽ ảnh miễn phí đang bận tạm thời"
-# -------------------- 4. GIAO DIỆN CHÍNH --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V8.0", page_icon="🧠", layout="wide")
-st.title("🧠 Siêu Trợ Lý AI Đỉnh Cao V8.0 (Đa Chuyên Gia • Nghiên Cứu Sâu)")
-st.caption(f"🕒 {get_vietnam_time_str()}")
+# -------------------- 5. KHỞI TẠO GIAO DIỆN & BỘ NHỚ --------------------
+st.set_page_config(page_title="Siêu Trợ Lý AI V9.5", page_icon="🧠", layout="wide")
 
-if "messages" not in st.session_state:
-  st.session_state.messages = []
+if "sessions" not in st.session_state:
+  st.session_state.sessions = load_all_sessions()
+if "current_session_id" not in st.session_state:
+  st.session_state.current_session_id = list(st.session_state.sessions.keys())[0]
+if st.session_state.current_session_id not in st.session_state.sessions:
+  st.session_state.current_session_id = list(st.session_state.sessions.keys())[0]
+
 if "website_context" not in st.session_state:
   st.session_state.website_context = ""
 if "website_title" not in st.session_state:
@@ -296,19 +354,84 @@ if "website_title" not in st.session_state:
 if "website_url" not in st.session_state:
   st.session_state.website_url = ""
 if "long_term_memory" not in st.session_state:
-  st.session_state.long_term_memory = ""
+  st.session_state.long_term_memory = load_persistent_memory()
 
-# -------------------- 5. SIDEBAR --------------------
+current_session = st.session_state.sessions[st.session_state.current_session_id]
+st.title(f"🧠 {current_session['title']}")
+st.caption(
+    f"🕒 {get_vietnam_time_str()} | Phiên chat:"
+    f" `{st.session_state.current_session_id}`"
+)
+
+# -------------------- 6. SIDEBAR QUẢN LÝ ĐẦU MỤC & CẤU HÌNH --------------------
 with st.sidebar:
-  st.header("🎛️ Trung Tâm Chỉ Huy V8.0")
+  st.header("💬 Quản Lý Trò Chuyện")
+
+  if st.button(
+      "➕ Cuộc trò chuyện mới", use_container_width=True, type="primary"
+  ):
+    new_id = str(uuid.uuid4())[:8]
+    st.session_state.sessions[new_id] = {
+        "title": "Cuộc trò chuyện mới",
+        "created_at": get_vietnam_time_str(),
+        "messages": [],
+    }
+    st.session_state.current_session_id = new_id
+    save_all_sessions(st.session_state.sessions)
+    st.rerun()
+
+  st.caption("Lịch sử các cuộc trò chuyện:")
+  session_ids = list(st.session_state.sessions.keys())[::-1]
+  for sid in session_ids:
+    s_info = st.session_state.sessions[sid]
+    is_active = sid == st.session_state.current_session_id
+    btn_label = f"{'🟢' if is_active else '🗨️'} {s_info['title'][:26]}"
+
+    c_chat, c_del = st.columns([4.2, 1.0])
+    with c_chat:
+      if st.button(btn_label, key=f"sel_{sid}", use_container_width=True):
+        st.session_state.current_session_id = sid
+        st.rerun()
+    with c_del:
+      if len(st.session_state.sessions) > 1:
+        if st.button("🗑️", key=f"del_{sid}", help="Xóa cuộc trò chuyện này"):
+          del st.session_state.sessions[sid]
+          if st.session_state.current_session_id == sid:
+            st.session_state.current_session_id = list(
+                st.session_state.sessions.keys()
+            )[0]
+          save_all_sessions(st.session_state.sessions)
+          st.rerun()
+
+  with st.expander("💾 Sao lưu / Khôi phục Lịch sử Chat"):
+    st.download_button(
+        "⬇️ Tải toàn bộ lịch sử (.json)",
+        data=json.dumps(
+            st.session_state.sessions, ensure_ascii=False, indent=2
+        ).encode("utf-8"),
+        file_name="toan_bo_lich_su_chat.json",
+        mime="application/json",
+        use_container_width=True,
+    )
+    restore_chat_file = st.file_uploader(
+        "Nạp file lịch sử:", type=["json"], key="restore_chats"
+    )
+    if restore_chat_file:
+      try:
+        restored = json.loads(restore_chat_file.getvalue().decode("utf-8"))
+        if isinstance(restored, dict) and restored:
+          st.session_state.sessions.update(restored)
+          save_all_sessions(st.session_state.sessions)
+          st.success("Đã khôi phục toàn bộ lịch sử!")
+      except Exception:
+        st.error("File lịch sử không hợp lệ.")
+
+  st.divider()
+  st.header("🎛️ Bộ Não & Công Cụ")
 
   if "GEMINI_API_KEY" in st.secrets and st.secrets["GEMINI_API_KEY"].strip():
     gemini_key = st.secrets["GEMINI_API_KEY"].strip()
     st.success("🔒 Hệ thống API: Đã khóa an toàn")
-    if st.checkbox("Đổi Gemini Key"):
-      custom_g = st.text_input("Gemini Key mới:", type="password")
-      if custom_g.strip():
-        gemini_key = custom_g.strip()
   else:
     gemini_key = st.text_input("Nhập Gemini API Key:", type="password")
     if not gemini_key:
@@ -318,7 +441,6 @@ with st.sidebar:
   groq_key = st.secrets.get("GROQ_API_KEY", "").strip()
   tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
 
-  # MENU CHỌN NHANH VAI TRÒ CHUYÊN GIA
   expert_personas = {
       "🌟 Trợ lý Toàn năng (Tư duy chiến lược)": (
           "Bạn là Siêu Trợ Lý AI cá nhân xuất sắc, tư duy logic sắc bén và"
@@ -347,7 +469,7 @@ with st.sidebar:
       ),
   }
   selected_role = st.selectbox(
-      "Chọn Vai trò Chuyên gia:", list(expert_personas.keys()), index=0
+      "Vai trò Chuyên gia:", list(expert_personas.keys()), index=0
   )
 
   model_options = [
@@ -357,11 +479,9 @@ with st.sidebar:
       "gemini-3.6-flash",
   ]
   model_choice = st.selectbox(
-      "Bộ não xử lý ưu tiên:", model_options, index=0 if groq_key else 1
+      "Bộ não ưu tiên:", model_options, index=0 if groq_key else 1
   )
 
-  st.divider()
-  st.subheader("⚡ Năng Lực Tự Động")
   auto_search_enabled = st.toggle("🌐 Nghiên cứu đa chiều Internet", value=True)
   python_interpreter_mode = st.toggle(
       "🐍 Tự tính toán Python & biểu đồ", value=True
@@ -369,124 +489,38 @@ with st.sidebar:
   auto_learn_memory = st.toggle("🧬 Tự động học trí nhớ về bạn", value=True)
   image_gen_enabled = st.toggle("🎨 Vẽ ảnh minh họa miễn phí", value=True)
 
-  st.divider()
-  st.subheader("📝 Hồ Sơ & Trí Nhớ Cố Định")
-  st.session_state.long_term_memory = st.text_area(
-      "AI tự động ghi nhớ về bạn:",
-      value=st.session_state.long_term_memory,
-      placeholder="Tên, nghề nghiệp, sở thích, nguyên tắc làm việc...",
-      height=80,
-  )
-  col_m1, col_m2 = st.columns(2)
-  with col_m1:
-    st.download_button(
-        "💾 Lưu",
-        data=json.dumps(
-            {"memory": st.session_state.long_term_memory}, ensure_ascii=False
-        ).encode("utf-8"),
-        file_name="tri_nho_ai.json",
-        mime="application/json",
-        use_container_width=True,
+  with st.expander("📝 Hồ Sơ & Trí Nhớ Cố Định"):
+    new_mem_val = st.text_area(
+        "AI tự động ghi nhớ về bạn:",
+        value=st.session_state.long_term_memory,
+        height=85,
     )
-  with col_m2:
-    mem_file = st.file_uploader(
-        "Nạp", type=["json"], label_visibility="collapsed"
+    if new_mem_val != st.session_state.long_term_memory:
+      st.session_state.long_term_memory = new_mem_val
+      save_persistent_memory(new_mem_val)
+
+  with st.expander("🌐 Đọc nhanh nội dung từ 1 Link Web"):
+    website_url_input = st.text_input(
+        "Dán link website:", placeholder="https://..."
     )
-    if mem_file:
-      try:
-        st.session_state.long_term_memory = json.loads(
-            mem_file.getvalue().decode("utf-8")
-        ).get("memory", "")
-        st.success("Đã nạp!")
-      except Exception:
-        pass
+    c1, c2 = st.columns(2)
+    with c1:
+      if st.button("Đọc link", use_container_width=True):
+        try:
+          title, w_text = fetch_website_text(website_url_input)
+          st.session_state.website_context = w_text
+          st.session_state.website_title = title
+          st.session_state.website_url = website_url_input.strip()
+          st.success(f"Đã đọc: {title}")
+        except Exception as e:
+          st.error(f"Lỗi: {e}")
+    with c2:
+      if st.button("Xóa link", use_container_width=True):
+        st.session_state.website_context = ""
+# -------------------- 7. HIỂN THỊ LỊCH SỬ PHIÊN CHAT HIỆN TẠI --------------------
+active_messages = current_session["messages"]
 
-  st.divider()
-  st.subheader("📁 Nạp Tài Liệu & Ảnh")
-  uploaded_files = st.file_uploader(
-      "Ảnh, Word, Excel, CSV, PDF, Code:",
-      type=[
-          "png",
-          "jpg",
-          "jpeg",
-          "webp",
-          "docx",
-          "xlsx",
-          "pdf",
-          "txt",
-          "csv",
-          "py",
-          "md",
-      ],
-      accept_multiple_files=True,
-  )
-
-  doc_context = ""
-  uploaded_images = []
-  dataframes_dict = {}
-
-  if uploaded_files:
-    for file in uploaded_files:
-      fname = file.name.lower()
-      try:
-        if fname.endswith((".png", ".jpg", ".jpeg", ".webp")):
-          uploaded_images.append((file.name, Image.open(file)))
-        elif fname.endswith(".pdf"):
-          reader = PdfReader(file)
-          text = "\n".join(page.extract_text() or "" for page in reader.pages)
-          doc_context += f"\n--- PDF: {file.name} ---\n{text}\n"
-        elif fname.endswith(".docx"):
-          doc = Document(file)
-          text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-          doc_context += f"\n--- WORD: {file.name} ---\n{text}\n"
-        elif fname.endswith(".xlsx"):
-          excel_file = pd.ExcelFile(file)
-          for sheet in excel_file.sheet_names:
-            df = pd.read_excel(excel_file, sheet_name=sheet)
-            key_name = f"{file.name}_{sheet}"
-            dataframes_dict[key_name] = df
-            doc_context += (
-                f"\n--- EXCEL [{key_name}] ---\n{df.head(25).to_string()}\n"
-            )
-        elif fname.endswith(".csv"):
-          df = pd.read_csv(file)
-          dataframes_dict[file.name] = df
-          doc_context += (
-              f"\n--- CSV [{file.name}] ---\n{df.head(25).to_string()}\n"
-          )
-        else:
-          text = file.getvalue().decode("utf-8", errors="ignore")
-          doc_context += f"\n--- FILE: {file.name} ---\n{text}\n"
-      except Exception as exc:
-        st.error(f"Lỗi file {file.name}: {exc}")
-
-    if doc_context:
-      st.success(f"📄 Đã nạp ({len(doc_context):,} ký tự)")
-    if uploaded_images:
-      st.success(f"🖼️ Đã nạp {len(uploaded_images)} ảnh")
-
-  st.divider()
-  website_url_input = st.text_input("🌐 Đọc nhanh 1 Link:", placeholder="https://...")
-  c1, c2 = st.columns(2)
-  with c1:
-    if st.button("Đọc link", use_container_width=True):
-      try:
-        title, w_text = fetch_website_text(website_url_input)
-        st.session_state.website_context = w_text
-        st.session_state.website_title = title
-        st.session_state.website_url = website_url_input.strip()
-        st.success(f"Đã đọc: {title}")
-      except Exception as e:
-        st.error(f"Lỗi: {e}")
-  with c2:
-    if st.button("Xóa link", use_container_width=True):
-      st.session_state.website_context = ""
-
-  if st.button("🗑️ Xóa lịch sử chat", use_container_width=True):
-    st.session_state.messages = []
-    st.rerun()
-# -------------------- 6. HIỂN THỊ LỊCH SỬ --------------------
-for idx, msg in enumerate(st.session_state.messages):
+for idx, msg in enumerate(active_messages):
   with st.chat_message(msg["role"]):
     st.markdown(msg["content"])
     if msg.get("chart_bytes"):
@@ -498,7 +532,7 @@ for idx, msg in enumerate(st.session_state.messages):
           data=msg["art_bytes"],
           file_name=f"ai_art_{idx}.png",
           mime="image/png",
-          key=f"hist_art_{idx}",
+          key=f"hist_art_{st.session_state.current_session_id}_{idx}",
       )
     if msg["role"] == "assistant" and msg["content"]:
       col_dl1, col_dl2, _ = st.columns([1.6, 1.6, 4.8])
@@ -508,7 +542,7 @@ for idx, msg in enumerate(st.session_state.messages):
             data=create_word_file(msg["content"]),
             file_name=f"tro_ly_ai_{idx}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            key=f"dl_w_{idx}",
+            key=f"dl_w_{st.session_state.current_session_id}_{idx}",
         )
       with col_dl2:
         st.download_button(
@@ -516,16 +550,97 @@ for idx, msg in enumerate(st.session_state.messages):
             data=msg["content"].encode("utf-8"),
             file_name=f"tro_ly_ai_{idx}.txt",
             mime="text/plain",
-            key=f"dl_t_{idx}",
+            key=f"dl_t_{st.session_state.current_session_id}_{idx}",
         )
 
-# -------------------- 7. XỬ LÝ THÔNG MINH V8.0 --------------------
-if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
-  st.session_state.messages.append({"role": "user", "content": user_input})
-  with st.chat_message("user"):
-    st.markdown(user_input)
+# -------------------- 8. KHUNG CHAT ĐA PHƯƠNG TIỆN (DÁN ẢNH & ĐÍNH KÈM FILE) --------------------
+chat_submission = st.chat_input(
+    "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc bấm nút đính kèm file...",
+    accept_file="multiple",
+    file_type=[
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "docx",
+        "xlsx",
+        "pdf",
+        "txt",
+        "csv",
+        "py",
+        "md",
+    ],
+)
 
-  client = genai.Client(api_key=gemini_key)
+if chat_submission:
+  user_input = (chat_submission.text or "").strip()
+  attached_files = chat_submission.files or []
+
+  if not user_input and not attached_files:
+    st.stop()
+  if not user_input and attached_files:
+    user_input = "Hãy phân tích chi tiết các tệp / hình ảnh tôi vừa gửi."
+
+  doc_context = ""
+  uploaded_images = []
+  dataframes_dict = {}
+  attached_names = []
+
+  for file in attached_files:
+    fname = file.name.lower()
+    attached_names.append(file.name)
+    try:
+      if fname.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        uploaded_images.append((file.name, Image.open(file)))
+      elif fname.endswith(".pdf"):
+        reader = PdfReader(file)
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        doc_context += f"\n--- PDF: {file.name} ---\n{text}\n"
+      elif fname.endswith(".docx"):
+        doc = Document(file)
+        text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+        doc_context += f"\n--- WORD: {file.name} ---\n{text}\n"
+      elif fname.endswith(".xlsx"):
+        excel_file = pd.ExcelFile(file)
+        for sheet in excel_file.sheet_names:
+          df = pd.read_excel(excel_file, sheet_name=sheet)
+          key_name = f"{file.name}_{sheet}"
+          dataframes_dict[key_name] = df
+          doc_context += (
+              f"\n--- EXCEL [{key_name}] ---\n{df.head(25).to_string()}\n"
+          )
+      elif fname.endswith(".csv"):
+        df = pd.read_csv(file)
+        dataframes_dict[file.name] = df
+        doc_context += (
+            f"\n--- CSV [{file.name}] ---\n{df.head(25).to_string()}\n"
+        )
+      else:
+        text = file.getvalue().decode("utf-8", errors="ignore")
+        doc_context += f"\n--- FILE: {file.name} ---\n{text}\n"
+    except Exception as exc:
+      st.error(f"Lỗi đọc tệp {file.name}: {exc}")
+
+  display_user_msg = user_input
+  if attached_names:
+    display_user_msg += f"\n\n📎 *Đính kèm: {', '.join(attached_names)}*"
+
+  active_messages.append({"role": "user", "content": display_user_msg})
+
+  if (
+      len(active_messages) == 1
+      and current_session["title"] == "Cuộc trò chuyện mới"
+  ):
+    short_title = user_input[:35] + ("..." if len(user_input) > 35 else "")
+    current_session["title"] = short_title
+
+  save_all_sessions(st.session_state.sessions)
+
+  with st.chat_message("user"):
+    st.markdown(display_user_msg)
+    for img_name, img_obj in uploaded_images:
+      st.image(img_obj, caption=img_name, width=300)
+client = genai.Client(api_key=gemini_key)
   gemini_models = [
       "gemini-3.5-flash-lite",
       "gemini-3.5-flash",
@@ -535,7 +650,7 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
 
   # BƯỚC 1: BỘ ĐIỀU PHỐI ĐA NHIỆM 0.2 GIÂY
   need_search = False
-  search_queries = [user_input.strip()]
+  search_queries = [user_input]
   need_python = False
   need_draw = False
   image_prompt_en = ""
@@ -549,11 +664,11 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
         '{"search": true/false, "queries": ["từ khóa 1", "từ khóa 2"],'
         ' "python": true/false, "draw": true/false, "image_prompt": "mô tả'
         ' nhiếp ảnh tiếng Anh chi tiết nếu draw=true", "new_fact": "thông tin'
-        ' cá nhân/sở thích mới (để rỗng nếu không có)"}\n'
+        ' cá nhân/sở thích mới (để rỗng nếu không có)", "chat_title": "tiêu đề'
+        ' ngắn gọn 4-6 từ cho cuộc trò chuyện này"}\n'
         "Quy tắc:\n"
         "- search=true KHI hỏi tin tức mới, số lượng, giá cả, lãnh đạo, quy"
-        " định pháp luật, sự kiện thực tế. Tạo 2 từ khóa tìm kiếm khác góc"
-        " nhìn (kèm năm 2025/2026 nếu cần).\n"
+        " định pháp luật, sự kiện thực tế.\n"
         "- python=true KHI tính toán số học phức tạp, thống kê Excel/CSV hoặc"
         " vẽ biểu đồ.\n"
         "- draw=true KHI yêu cầu vẽ tranh, tạo hình ảnh minh họa."
@@ -566,7 +681,7 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
             model="llama-3.1-8b-instant",
             messages=[{"role": "user", "content": router_prompt}],
             temperature=0.0,
-            max_tokens=220,
+            max_tokens=250,
         )
         router_raw = r_res.choices[0].message.content or ""
       except Exception:
@@ -591,18 +706,27 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
         need_python = bool(r_data.get("python")) and python_interpreter_mode
         need_draw = bool(r_data.get("draw")) and image_gen_enabled
         image_prompt_en = str(r_data.get("image_prompt", "")).strip()
+
+        ai_title = str(r_data.get("chat_title", "")).strip()
+        if len(active_messages) == 1 and ai_title:
+          current_session["title"] = ai_title[:40]
+          save_all_sessions(st.session_state.sessions)
+
         new_fact = str(r_data.get("new_fact", "")).strip()
         if auto_learn_memory and new_fact and len(new_fact) > 3:
           if new_fact.lower() not in st.session_state.long_term_memory.lower():
             sep = "\n- " if st.session_state.long_term_memory.strip() else "- "
             st.session_state.long_term_memory += f"{sep}{new_fact}"
+            save_persistent_memory(st.session_state.long_term_memory)
     except Exception:
       pass
 
-  # Bắt dính yêu cầu vẽ ảnh tiếng Việt nếu Router bỏ sót
   if image_gen_enabled and (
-      user_input.strip().lower().startswith(("vẽ", "tạo ảnh", "tạo hình", "hãy vẽ"))
-      or any(kw in user_input.lower() for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh"])
+      user_input.lower().startswith(("vẽ", "tạo ảnh", "tạo hình", "hãy vẽ"))
+      or any(
+          kw in user_input.lower()
+          for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh"]
+      )
   ):
     need_draw = True
     if not image_prompt_en or any(ord(c) > 127 for c in image_prompt_en):
@@ -671,17 +795,18 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
       if not generated_art_bytes:
         st.warning(f"⚠️ {art_engine_used}")
 
-  # BƯỚC 3: TỔNG HỢP LUẬT CHƠI CHỐNG BỊA ĐẶT & NGỮ CẢNH
+  # BƯỚC 3: TỔNG HỢP LUẬT CHƠI & NGỮ CẢNH
   base_persona = expert_personas[selected_role]
   full_instruction = (
       f"{base_persona}\n"
       "QUY TẮC CỐT LÕI:\n"
       "1. Thời gian thực hiện tại là: " + get_vietnam_time_str() + ".\n"
-      "2. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
-      " dữ liệu mới nhất này, đối chiếu kỹ số liệu, phân biệt rạch ròi giữa"
-      " 'quyết định chính thức đã thông qua' với 'đề xuất/dự thảo', và gắn"
-      " link URL cụ thể vào từng ý.\n"
-      "3. Luôn kết thúc câu trả lời bằng mục ngắn '💡 Gợi ý tiếp theo:' để hỏi"
+      "2. Luôn bám sát lịch sử cuộc trò chuyện hiện tại để hiểu mạch hội thoại"
+      " liên tục của người dùng.\n"
+      "3. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
+      " dữ liệu mới nhất này, đối chiếu kỹ số liệu và gắn link URL cụ thể"
+      " vào từng ý.\n"
+      "4. Luôn kết thúc câu trả lời bằng mục ngắn '💡 Gợi ý tiếp theo:' để hỏi"
       " lại làm rõ nhu cầu hoặc đề xuất 2 bước hành động thiết thực.\n"
   )
   if st.session_state.long_term_memory.strip():
@@ -701,7 +826,7 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
         f"\n[Hệ thống đã vẽ xong ảnh minh họa bằng {art_engine_used}. Hãy giới"
         " thiệu ngắn gọn bức ảnh này.]\n"
     )
-# BƯỚC 4: XUẤT CÂU TRẢ LỜI SIÊU TỐC
+# BƯỚC 4: XUẤT CÂU TRẢ LỜI & LƯU VÀO PHIÊN CHAT HIỆN TẠI
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
@@ -716,7 +841,7 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
       try:
         g_client = Groq(api_key=groq_key)
         g_messages = [{"role": "system", "content": full_instruction}]
-        for m in st.session_state.messages[-8:]:
+        for m in active_messages[-12:]:
           g_messages.append({"role": m["role"], "content": m["content"]})
 
         g_stream = g_client.chat.completions.create(
@@ -744,52 +869,26 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
         if generated_art_bytes:
           st.image(generated_art_bytes, caption=art_cap)
 
-        msg_idx = len(st.session_state.messages)
-        st.session_state.messages.append({
+        active_messages.append({
             "role": "assistant",
             "content": final_text,
             "chart_bytes": generated_chart_bytes,
             "art_bytes": generated_art_bytes,
             "art_caption": art_cap,
         })
-
-        btn_cols = st.columns([1.6, 1.6, 1.8, 3.0])
-        with btn_cols[0]:
-          st.download_button(
-              "📥 Tải Word",
-              data=create_word_file(final_text),
-              file_name=f"tro_ly_ai_{msg_idx}.docx",
-              mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-              key=f"dl_w_{msg_idx}",
-          )
-        with btn_cols[1]:
-          st.download_button(
-              "📄 Tải Text",
-              data=final_text.encode("utf-8"),
-              file_name=f"tro_ly_ai_{msg_idx}.txt",
-              mime="text/plain",
-              key=f"dl_t_{msg_idx}",
-          )
-        if generated_art_bytes:
-          with btn_cols[2]:
-            st.download_button(
-                "🖼️ Tải Ảnh",
-                data=generated_art_bytes,
-                file_name=f"ai_art_{msg_idx}.png",
-                mime="image/png",
-                key=f"dl_art_{msg_idx}",
-            )
+        save_all_sessions(st.session_state.sessions)
         success = True
+        st.rerun()
       except Exception:
         pass
 
     if not success:
       chat_history = []
-      for i, message in enumerate(st.session_state.messages):
+      for i, message in enumerate(active_messages):
         role = "user" if message["role"] == "user" else "model"
         parts = [types.Part.from_text(text=message["content"])]
         if (
-            i == len(st.session_state.messages) - 1
+            i == len(active_messages) - 1
             and role == "user"
             and uploaded_images
         ):
@@ -836,43 +935,16 @@ if user_input := st.chat_input("Nhập yêu cầu của bạn..."):
           if generated_art_bytes:
             st.image(generated_art_bytes, caption=art_cap)
 
-          msg_idx = len(st.session_state.messages)
-          st.session_state.messages.append({
+          active_messages.append({
               "role": "assistant",
               "content": final_text,
               "chart_bytes": generated_chart_bytes,
               "art_bytes": generated_art_bytes,
               "art_caption": art_cap,
           })
-
-          btn_cols = st.columns([1.6, 1.6, 1.8, 3.0])
-          with btn_cols[0]:
-            st.download_button(
-                "📥 Tải Word",
-                data=create_word_file(final_text),
-                file_name=f"tro_ly_ai_{msg_idx}.docx",
-                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                key=f"dl_w_{msg_idx}",
-            )
-          with btn_cols[1]:
-            st.download_button(
-                "📄 Tải Text",
-                data=final_text.encode("utf-8"),
-                file_name=f"tro_ly_ai_{msg_idx}.txt",
-                mime="text/plain",
-                key=f"dl_t_{msg_idx}",
-            )
-          if generated_art_bytes:
-            with btn_cols[2]:
-              st.download_button(
-                  "🖼️ Tải Ảnh",
-                  data=generated_art_bytes,
-                  file_name=f"ai_art_{msg_idx}.png",
-                  mime="image/png",
-                  key=f"dl_art_{msg_idx}",
-              )
+          save_all_sessions(st.session_state.sessions)
           success = True
-          break
+          st.rerun()
         except Exception as exc:
           if any(
               err in str(exc)
