@@ -544,9 +544,12 @@ if user_input := st.chat_input("Hỏi ngay — Phản hồi tốc độ ánh sá
   auto_sources_text = ""
   found_links_summary = ""
   if need_search:
-    with st.spinner(f"🔎 Đang tra cứu: '{search_kw}'..."):
+    # Tự động bổ sung mốc năm hiện tại nếu từ khóa chưa có năm để tránh dính bài báo cũ
+    if "2025" not in search_kw and "2026" not in search_kw:
+      search_kw = f"{search_kw} mới nhất 2025 2026"
+    with st.spinner(f"🔎 Đang tra cứu dữ liệu mới nhất: '{search_kw}'..."):
       sources, engine = fast_search_internet(
-          search_kw, tavily_key=tavily_key, max_results=4
+          search_kw, tavily_key=tavily_key, max_results=5
       )
       if sources:
         auto_sources_text = format_sources_for_ai(sources)
