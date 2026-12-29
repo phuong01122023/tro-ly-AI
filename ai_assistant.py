@@ -589,8 +589,8 @@ if user_input := st.chat_input("Hỏi tin tức, phân tích số liệu hoặc 
         kw in user_input.lower()
         for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh", "vẽ cho tôi", "vẽ một"]
     ):
-    need_draw = True
-    if not image_prompt_en:
+      need_draw = True
+      if not image_prompt_en:
       image_prompt_en = user_input
 
   # BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG
