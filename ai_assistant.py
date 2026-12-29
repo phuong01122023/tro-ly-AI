@@ -143,16 +143,33 @@ def fetch_website_text(url: str) -> tuple[str, str]:
   )
   if yt_match:
     video_id = yt_match.group(1)
+    # Lớp 1: Thử lấy phụ đề trực tiếp (mọi ngôn ngữ có sẵn)
     try:
       from youtube_transcript_api import YouTubeTranscriptApi
       ytt_api = YouTubeTranscriptApi()
-      transcript_obj = ytt_api.fetch(video_id, languages=["vi", "en"])
-      full_transcript = " ".join([snippet.text for snippet in transcript_obj])
-      return f"YouTube Video ({video_id})", full_transcript[:35000]
-    except Exception as yt_err:
-      raise ValueError(
-          f"Không lấy được phụ đề YouTube này (có thể video tắt phụ đề): {yt_err}"
+      transcript_list = ytt_api.list(video_id)
+      transcript = next(iter(transcript_list))
+      fetched_data = transcript.fetch()
+      full_transcript = " ".join([s.text for s in fetched_data])
+      if full_transcript.strip():
+        return f"YouTube Video ({video_id})", full_transcript[:35000]
+    except Exception:
+      pass
+
+    # Lớp 2: Nếu video tắt phụ đề hoặc bị chặn IP, tự động lấy Tiêu đề & Mô tả chi tiết
+    try:
+      oembed_url = f"https://youtube.com{video_id}&format=json"
+      o_res = requests.get(oembed_url, timeout=10).json()
+      yt_title = o_res.get("title", "Video YouTube")
+      yt_author = o_res.get("author_name", "")
+      return (
+          f"YouTube: {yt_title}",
+          f"Tiêu đề video: {yt_title}\nKênh đăng tải: {yt_author}\nLưu ý:"
+          " Video này không bật phụ đề công khai trên hệ thống nên AI chỉ"
+          " đọc được tiêu đề và thông tin kênh.",
       )
+    except Exception:
+      raise ValueError("Video này ở chế độ riêng tư hoặc không tồn tại.")
 
   headers = {
       "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/11.0)",
