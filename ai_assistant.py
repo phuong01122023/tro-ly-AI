@@ -136,21 +136,22 @@ def fast_search_internet(
       tavily = TavilyClient(api_key=tavily_key.strip())
       res = tavily.search(
           query=query.strip(),
-          search_depth="basic",
+          search_depth="advanced",  # Đổi từ basic sang advanced để lấy đúng số liệu chính xác
           max_results=max_results,
       )
       sources = [
           {
               "title": item.get("title", "Nguồn tin").strip(),
               "url": item.get("url", "").strip(),
-              "content": item.get("content", "")[:5000],
+              "content": item.get("content", "")[:1800],  # Giới hạn 1800 ký tự/nguồn để không tràn bộ nhớ Groq
           }
           for item in res.get("results", [])
       ]
       if sources:
-        return sources, "Tavily Search"
+        return sources, "Tavily Search (Chuyên sâu)"
     except Exception:
       pass
+
 
   results = DDGS().text(query.strip(), region="vn-vi", max_results=max_results)
   sources = []
@@ -611,7 +612,7 @@ if user_input := st.chat_input("Hỏi ngay — Phản hồi tốc độ ánh sá
         model_choice.startswith("groq-")
         and groq_key
         and not uploaded_images
-        and len(full_instruction) < 12000
+        and len(full_instruction) < 18000
     ):
       try:
         g_client = Groq(api_key=groq_key)
