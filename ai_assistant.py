@@ -794,7 +794,7 @@ if chat_submission:
     st.markdown(display_user_msg)
     for img_name, img_obj in uploaded_images:
       st.image(img_obj, caption=img_name, width=300)
-client = genai.Client(api_key=gemini_key)
+  client = genai.Client(api_key=gemini_key)
   gemini_models = [
       "gemini-3.5-flash-lite",
       "gemini-3.5-flash",
