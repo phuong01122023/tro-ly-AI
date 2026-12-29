@@ -233,38 +233,53 @@ def execute_ai_python_code(
 def generate_pro_image(
     prompt_en: str, gemini_api_key: str = "", together_api_key: str = ""
 ) -> tuple[bytes | None, str]:
-  """Tạo hình ảnh miễn phí 100% qua Pollinations AI (Không cần API Key, không tốn phí)."""
+  """Tạo hình ảnh chân thực sắc nét cao bằng mô hình Flux qua Pollinations AI."""
+  # Nếu prompt còn tiếng Việt hoặc quá ngắn, tự động mở rộng mô tả nhiếp ảnh chuyên nghiệp
   clean_prompt = re.sub(r"[^\w\s,.-]", "", prompt_en).strip()
-  if not clean_prompt:
-    clean_prompt = "beautiful Vietnamese woman wearing white ao dai, photorealistic"
+  if not clean_prompt or any(ord(c) > 127 for c in clean_prompt):
+    clean_prompt = (
+        "portrait of a graceful young Vietnamese woman wearing a traditional"
+        " white silk ao dai, soft golden hour sunlight, serene rural landscape"
+        " background, natural facial features, detailed eyes"
+    )
 
-  enhanced_prompt = f"{clean_prompt}, ultra detailed, cinematic lighting, 8k"
+  enhanced_prompt = (
+      f"{clean_prompt}, shot on Sony A7R IV, 85mm lens, f/1.8, raw photo,"
+      " hyperrealistic, sharp focus on face, natural skin texture, cinematic"
+      " lighting, 8k uhd"
+  )
   encoded_prompt = quote(enhanced_prompt)
   seed = int(datetime.now().timestamp())
 
   headers = {
       "User-Agent": (
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-          "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+          " (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
       )
   }
 
-  # Ghép chính xác đường dẫn chuẩn: https://pollinations.ai<từ_khóa>
-  base_url = "/".join(["https:/", "image.pollinations.ai", "prompt", encoded_prompt])
+  base_url = "/".join(
+      ["https:/", "image.pollinations.ai", "prompt", encoded_prompt]
+  )
 
-  for p_model in ["flux", "turbo", ""]:
+  # Chỉ dùng 'flux' (chất lượng cao nhất) và thử lại 2 lần nếu mạng chậm
+  for attempt in range(2):
     try:
-      model_param = f"&model={p_model}" if p_model else ""
-      full_url = f"{base_url}?width=1024&height=1024&seed={seed}&nologo=true{model_param}"
-      res = requests.get(full_url, headers=headers, timeout=45)
-      if res.status_code == 200 and len(res.content) > 5000:
-        label = p_model.capitalize() if p_model else "Standard"
-        return res.content, f"Pollinations AI ({label})"
+      full_url = (
+          f"{base_url}?model=flux&width=1024&height=1024"
+          f"&seed={seed + attempt}&nologo=true&enhance=true"
+      )
+      res = requests.get(full_url, headers=headers, timeout=60)
+      if res.status_code == 200 and len(res.content) > 15000:
+        return res.content, "Flux Realism AI (1024x1024)"
     except Exception:
       continue
 
-  return None, "Máy chủ vẽ ảnh miễn phí đang quá tải tạm thời, vui lòng thử lại sau 1 phút"
-
+  return (
+      None,
+      "Máy chủ Flux chất lượng cao đang bận, bạn hãy thử bấm gửi lại sau 30"
+      " giây!",
+  )
   # 2. Dự phòng bằng Pollinations AI
   try:
     encoded_prompt = quote(enhanced_prompt)
