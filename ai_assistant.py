@@ -1951,16 +1951,16 @@ if chat_submission or voice_prompt_audio:
                 finally:
                   if os.path.exists(tmp_v_path):
                     os.remove(tmp_v_path)
-                for yt_url in youtube_urls_in_chat:
-                    yt_clean = yt_url.strip()
-                    vid_m = re.search(
-                    r"(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})", yt_clean
-                    )
-                if vid_m:
+           for yt_url in youtube_urls_in_chat:
+             yt_clean = yt_url.strip()
+             vid_m = re.search(
+             r"(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})", yt_clean
+             )
+             if vid_m:
                   yt_clean = "https://www.youtube.com/watch?v=" + vid_m.group(1)
-                parts.append(
-                types.Part(file_data=types.FileData(file_uri=yt_clean))
-                )
+             parts.append(
+                  types.Part(file_data=types.FileData(file_uri=yt_clean))
+             )
         chat_history.append(types.Content(role=role, parts=parts))
 
       priority_models = (
