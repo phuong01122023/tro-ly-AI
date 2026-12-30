@@ -1266,7 +1266,8 @@ if chat_submission or voice_prompt_audio:
   image_prompt_en = ""
   hidden_intent = ""
 
-  if not uploaded_images and not uploaded_videos and not converted_files_ready:
+  if not uploaded_images and not uploaded_videos and not youtube_urls_in_chat and not converted_files_ready:
+
     router_prompt = (
         f"Thời gian thực hiện tại: {current_time_vn}.\n"
         f"Trí nhớ về người dùng: '{st.session_state.long_term_memory}'\n"
@@ -1956,7 +1957,7 @@ if chat_submission or voice_prompt_audio:
                     r"(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})", yt_clean
                     )
                 if vid_m:
-                  yt_clean = "https://youtube.com/watch?v=" + vid_m.group(1)
+                  yt_clean = "https://www.youtube.com/watch?v=" + vid_m.group(1)
                 parts.append(
                 types.Part(file_data=types.FileData(file_uri=yt_clean))
                 )
