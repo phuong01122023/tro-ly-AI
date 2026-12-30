@@ -1951,7 +1951,7 @@ if chat_submission or voice_prompt_audio:
                 finally:
                   if os.path.exists(tmp_v_path):
                     os.remove(tmp_v_path)
-           for yt_url in youtube_urls_in_chat:
+          for yt_url in youtube_urls_in_chat:
              yt_clean = yt_url.strip()
              vid_m = re.search(
              r"(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})", yt_clean
