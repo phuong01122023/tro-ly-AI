@@ -2,6 +2,7 @@ import asyncio
 import base64
 import contextlib
 from datetime import datetime, timedelta, timezone
+import difflib
 from io import BytesIO, StringIO
 import ipaddress
 import json
@@ -28,7 +29,9 @@ import openpyxl
 import pandas as pd
 import pdfplumber
 from PIL import Image
+from pptx import Presentation
 from pypdf import PdfReader
+import qrcode
 import requests
 import streamlit as st
 from tavily import TavilyClient
@@ -52,15 +55,17 @@ def get_vietnam_time_str() -> str:
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
 # -------------------- 2. LƯU TRỮ VĨNH VIỄN (GITHUB CLOUD) & RAG TÀI LIỆU DÀI --------------------
-SESSIONS_FILE = "chat_sessions_v14.json"
-MEMORY_FILE = "long_term_memory_v14.json"
+SESSIONS_FILE = "chat_sessions_v16.json"
+MEMORY_FILE = "long_term_memory_v16.json"
 
 def github_sync_read(filename: str) -> dict | None:
   token = st.secrets.get("GITHUB_TOKEN", "").strip()
   repo = st.secrets.get("GITHUB_REPO", "").strip()
   if not token or not repo:
     return None
-  url = f"https://github.com{repo}/contents/{filename}"
+  url = "/".join(
+      ["https:/", "https://github.com", "repos", repo, "contents", filename]
+  )
   headers = {
       "Authorization": f"token {token}",
       "Accept": "application/vnd.github.v3+json",
@@ -80,7 +85,9 @@ def github_sync_write(filename: str, payload: dict) -> None:
   repo = st.secrets.get("GITHUB_REPO", "").strip()
   if not token or not repo:
     return
-  url = f"https://github.com{repo}/contents/{filename}"
+  url = "/".join(
+      ["https:/", "https://github.com", "repos", repo, "contents", filename]
+  )
   headers = {
       "Authorization": f"token {token}",
       "Accept": "application/vnd.github.v3+json",
@@ -102,7 +109,6 @@ def github_sync_write(filename: str, payload: dict) -> None:
     requests.put(url, headers=headers, json=body, timeout=10)
   except Exception:
     pass
-
 def load_all_sessions() -> dict:
   cloud_data = github_sync_read(SESSIONS_FILE)
   if isinstance(cloud_data, dict) and cloud_data:
@@ -170,7 +176,6 @@ def save_persistent_memory(memory_text: str) -> None:
 def retrieve_relevant_doc_chunks(
     full_doc: str, query: str, max_chars: int = 55000
 ) -> str:
-  """Tự động dò tìm các đoạn liên quan nhất trong tài liệu siêu dài (100-500 trang)."""
   if len(full_doc) <= max_chars:
     return full_doc
   chunk_size = 2500
@@ -188,7 +193,6 @@ def retrieve_relevant_doc_chunks(
 
   scored.sort(key=lambda x: (-x[0], x[1]))
   selected_indices = sorted([item[1] for item in scored[:20]])
-  # Luôn giữ kèm 2 đoạn mở đầu để AI nắm bối cảnh tổng quan tài liệu
   for head_idx in (0, 1):
     if head_idx < len(chunks) and head_idx not in selected_indices:
       selected_indices.insert(0, head_idx)
@@ -252,7 +256,7 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     )
 
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/14.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/16.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -452,7 +456,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V14.0", level=1)
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V16.0", level=1)
   doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
   doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
@@ -560,7 +564,6 @@ def convert_attached_files(
     raw_bytes = file.getvalue()
 
     try:
-      # 1. PDF SANG WORD (.DOCX)
       if fname_lower.endswith(".pdf") and any(
           k in cmd
           for k in ["sang word", "thành word", "ra word", ".docx", "chuyển word"]
@@ -582,7 +585,6 @@ def convert_attached_files(
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ))
 
-      # 2. PDF SANG EXCEL (.XLSX)
       elif fname_lower.endswith(".pdf") and any(
           k in cmd
           for k in [
@@ -621,7 +623,6 @@ def convert_attached_files(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ))
 
-      # 3. ĐỔI ĐUÔI ẢNH & NÉN NHẸ DUNG LƯỢNG
       elif fname_lower.endswith((".png", ".jpg", ".jpeg", ".webp")) and any(
           k in cmd
           for k in [
@@ -653,7 +654,6 @@ def convert_attached_files(
               (f"{base_name}_compressed.jpg", buf.getvalue(), "image/jpeg")
           )
 
-      # 4. TÁCH ÂM THANH MP3 TỪ VIDEO
       elif fname_lower.endswith((".mp4", ".mov", ".avi")) and any(
           k in cmd
           for k in [
@@ -691,15 +691,106 @@ def convert_attached_files(
       st.error(f"Lỗi chuyển đổi tệp {fname}: {conv_err}")
 
   return converted_outputs
-# -------------------- 6. KHÓA BẢO MẬT CÁ NHÂN & KHỞI TẠO GIAO DIỆN --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V14.0", page_icon="🧠", layout="wide")
+# -------------------- 6. CÔNG CỤ ĐIỀU HÀNH CẤP CAO (ENTERPRISE TOOLS) --------------------
+def compare_two_documents(
+    name_a: str, text_a: str, name_b: str, text_b: str
+) -> str:
+  lines_a = [l.strip() for l in text_a.splitlines() if l.strip()]
+  lines_b = [l.strip() for l in text_b.splitlines() if l.strip()]
+  diff = list(
+      difflib.unified_diff(
+          lines_a, lines_b, fromfile=name_a, tofile=name_b, lineterm="", n=1
+      )
+  )
+  if not diff:
+    return "Hai tài liệu có nội dung văn bản giống hệt nhau 100%."
+  return "\n".join(diff[:250])
+
+def create_pptx_from_json(slides_data: list[dict], deck_title: str) -> bytes:
+  prs = Presentation()
+  title_slide = prs.slides.add_slide(prs.slide_layouts[0])
+  title_slide.shapes.title.text = deck_title[:80]
+  if len(title_slide.placeholders) > 1:
+    title_slide.placeholders[1].text = (
+        f"Biên soạn tự động bởi Siêu Trợ Lý Điều Hành V16.0\n{get_vietnam_time_str()}"
+    )
+
+  for s in slides_data[:15]:
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = str(s.get("title", "Nội dung"))[:80]
+    tf = slide.shapes.placeholders[1].text_frame
+    tf.clear()
+    bullets = s.get("bullets", [])
+    for idx, b in enumerate(bullets[:6]):
+      p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
+      p.text = str(b)
+      p.level = 0
+
+  buf = BytesIO()
+  prs.save(buf)
+  buf.seek(0)
+  return buf.getvalue()
+
+def create_ics_calendar_file(
+    summary: str,
+    start_iso: str,
+    duration_minutes: int = 60,
+    description: str = "",
+) -> bytes:
+  dt_clean = re.sub(r"[-:]", "", start_iso.strip())
+  if "T" not in dt_clean:
+    dt_clean += "T090000"
+  dt_start = dt_clean[:15]
+  uid_str = f"{uuid.uuid4()}@trolyai.vn"
+  ics_content = (
+      "BEGIN:VCALENDAR\r\n"
+      "VERSION:2.0\r\n"
+      "PRODID:-//Sieu Tro Ly Dieu Hanh V16.0//VN\r\n"
+      "BEGIN:VEVENT\r\n"
+      f"UID:{uid_str}\r\n"
+      f"DTSTAMP:{dt_start}\r\n"
+      f"DTSTART:{dt_start}\r\n"
+      f"DURATION:PT{duration_minutes}M\r\n"
+      f"SUMMARY:{summary}\r\n"
+      f"DESCRIPTION:{description}\r\n"
+      "END:VEVENT\r\n"
+      "END:VCALENDAR\r\n"
+  )
+  return ics_content.encode("utf-8")
+
+def create_qr_code_image(data_text: str) -> bytes:
+  qr = qrcode.QRCode(version=1, box_size=10, border=4)
+  qr.add_data(data_text.strip())
+  qr.make(fit=True)
+  img = qr.make_image(fill_color="black", back_color="white")
+  buf = BytesIO()
+  img.save(buf, format="PNG")
+  buf.seek(0)
+  return buf.getvalue()
+
+def merge_images_to_pdf(image_list: list[tuple[str, Image.Image]]) -> bytes:
+  rgb_images = []
+  for _, img in image_list:
+    if img.mode in ("RGBA", "P"):
+      rgb_images.append(img.convert("RGB"))
+    else:
+      rgb_images.append(img)
+  buf = BytesIO()
+  if rgb_images:
+    rgb_images[0].save(
+        buf, format="PDF", save_all=True, append_images=rgb_images[1:]
+    )
+  buf.seek(0)
+  return buf.getvalue()
+# -------------------- 7. KHÓA BẢO MẬT CÁ NHÂN & KHỞI TẠO GIAO DIỆN --------------------
+st.set_page_config(page_title="Siêu Trợ Lý AI V16.0", page_icon="🧠", layout="wide")
 
 required_pwd = st.secrets.get("APP_PASSWORD", "123456").strip()
 if "authenticated" not in st.session_state:
   st.session_state.authenticated = False
 
 if not st.session_state.authenticated:
-  st.title("🔒 Cổng Bảo Mật Trợ Lý Cá Nhân")
+  st.title("🔒 Cổng Bảo Mật Trợ Lý Điều Hành Cấp Cao")
   st.caption("Vui lòng nhập mật khẩu riêng để mở khóa dữ liệu và bộ não AI.")
   pwd_input = st.text_input("Mật khẩu truy cập:", type="password")
   if st.button("🔓 Mở khóa", type="primary"):
@@ -748,7 +839,7 @@ if current_session["doc_names"]:
       + ", ".join(current_session["doc_names"])
   )
 
-# -------------------- 7. SIDEBAR QUẢN LÝ ĐẦU MỤC & CẤU HÌNH --------------------
+# -------------------- 8. SIDEBAR QUẢN LÝ ĐẦU MỤC & CẤU HÌNH --------------------
 with st.sidebar:
   st.header("💬 Quản Lý Trò Chuyện")
 
@@ -839,28 +930,29 @@ with st.sidebar:
   tavily_key = st.secrets.get("TAVILY_API_KEY", "").strip()
 
   expert_personas = {
-      "🌟 Trợ lý Toàn năng (Tư duy chiến lược)": (
-          "Bạn là Siêu Trợ Lý AI cá nhân xuất sắc, tư duy logic sắc bén và"
-          " giao tiếp chủ động như một cộng sự thân tín."
+      "🌟 Trợ lý Điều hành Toàn năng": (
+          "Bạn là Siêu Trợ Lý Điều Hành cá nhân xuất sắc, tư duy logic sắc bén"
+          " và giao tiếp chủ động như một cộng sự thân tín."
       ),
       "⚖️ Chuyên gia Pháp lý & Hợp đồng": (
           "Bạn là Luật sư & Chuyên gia Pháp lý cấp cao tại Việt Nam. Luôn phân"
           " tích dựa trên quy định pháp luật hiện hành, chỉ rõ rủi ro pháp lý,"
           " điều khoản bất lợi và đề xuất phương án bảo vệ quyền lợi chặt chẽ."
       ),
-      "📈 Chuyên gia Tài chính & Đầu tư": (
-          "Bạn là Chuyên gia Phân tích Tài chính & Kinh tế vĩ mô. Luôn dùng"
+      "📈 Chuyên gia Tài chính & Kế toán": (
+          "Bạn là Chuyên gia Phân tích Tài chính & Kế toán trưởng. Luôn dùng"
           " số liệu định lượng, phân tích rủi ro/lợi nhuận, cơ cấu dòng tiền và"
-          " đưa ra kịch bản hành động thực tế."
+          " hạch toán chuẩn xác."
       ),
-      "✍️ Thư ký Soạn thảo Văn bản": (
+      "🏗️ Kỹ sư Thiết kế, Bóc tách & Dự toán": (
+          "Bạn là Kỹ sư Xây dựng, Kiến trúc/CAD và Chuyên gia Lập Dự Toán"
+          " (QS) cao cấp tại Việt Nam. Chuyên bóc tách khối lượng từ bản vẽ,"
+          " áp đơn giá vật tư/nhân công thực tế và lập bảng dự toán chuẩn xác."
+      ),
+      "✍️ Thư ký Soạn thảo & Thuyết trình": (
           "Bạn là Thư ký Điều hành chuyên nghiệp. Viết email, công văn, báo"
-          " cáo, bài phát biểu với văn phong chuẩn mực, mạch lạc, giàu sức"
-          " thuyết phục và sẵn sàng để gửi đi ngay."
-      ),
-      "💻 Kỹ sư Lập trình, CAD & Dữ liệu": (
-          "Bạn là Kỹ sư Phần mềm, Kiến trúc/CAD và Khoa học Dữ liệu cao cấp."
-          " Phân tích chuẩn xác thông số bản vẽ kỹ thuật, code và số liệu."
+          " cáo, slide thuyết trình với văn phong chuẩn mực, mạch lạc, giàu"
+          " sức thuyết phục."
       ),
   }
   selected_role = st.selectbox(
@@ -931,7 +1023,7 @@ with st.sidebar:
   if st.button("🔒 Khóa màn hình ngay", use_container_width=True):
     st.session_state.authenticated = False
     st.rerun()
-# -------------------- 8. HIỂN THỊ LỊCH SỬ PHIÊN CHAT HIỆN TẠI --------------------
+# -------------------- 9. HIỂN THỊ LỊCH SỬ PHIÊN CHAT HIỆN TẠI --------------------
 active_messages = current_session["messages"]
 selected_voice_code = voice_choice.split(" ")[0]
 
@@ -978,7 +1070,7 @@ for idx, msg in enumerate(active_messages):
             else:
               st.warning("⚠️ Không tạo được giọng đọc lúc này.")
 
-# -------------------- 9. KHUNG NHẬP GIỌNG NÓI (MICRO POPOVER) & ĐA PHƯƠNG TIỆN --------------------
+# -------------------- 10. KHUNG NHẬP GIỌNG NÓI (MICRO POPOVER) & ĐA PHƯƠNG TIỆN --------------------
 with st.popover("🎙️ Nói chuyện bằng giọng nói"):
   voice_prompt_audio = st.audio_input(
       "Bấm vào biểu tượng micro bên dưới để bắt đầu nói:"
@@ -1184,11 +1276,12 @@ if chat_submission or voice_prompt_audio:
         ' tiềm ẩn đằng sau câu hỏi này"}\n'
         "Quy tắc:\n"
         "- search=true KHI hỏi tin tức mới, số lượng, giá cả, lãnh đạo, quy"
-        " định pháp luật, sự kiện thực tế. BẮT BUỘC chèn năm 2026 hoặc ngày"
-        " tháng hiện tại vào queries nếu hỏi thông tin biến động.\n"
-        "- python=true KHI tính toán số học phức tạp, thống kê Excel/CSV hoặc"
-        " vẽ biểu đồ.\n"
-        "- draw=true KHI yêu cầu vẽ tranh, tạo hình ảnh minh họa."
+        " định pháp luật, đơn giá xây dựng, sự kiện thực tế. BẮT BUỘC chèn năm"
+        " 2026 vào queries nếu hỏi thông tin biến động.\n"
+        "- python=true KHI tính toán số học phức tạp, bóc tách dự toán, thống"
+        " kê Excel/CSV hoặc vẽ biểu đồ.\n"
+        "- draw=true KHI yêu cầu vẽ tranh, phối cảnh kiến trúc hoặc tạo hình"
+        " ảnh minh họa."
     )
     router_raw = ""
     if groq_key:
@@ -1243,7 +1336,7 @@ if chat_submission or voice_prompt_audio:
       user_input.lower().startswith(("vẽ", "tạo ảnh", "tạo hình", "hãy vẽ"))
       or any(
           kw in user_input.lower()
-          for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh"]
+          for kw in ["vẽ ảnh", "vẽ tranh", "tạo ảnh", "tạo hình ảnh", "phối cảnh"]
       )
   ):
     need_draw = True
@@ -1252,15 +1345,15 @@ if chat_submission or voice_prompt_audio:
         t_res = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=(
-                f"Dịch yêu cầu vẽ ảnh sau sang mô tả nhiếp ảnh tiếng Anh ngắn"
-                f" gọn, chân thực: '{user_input}'. Chỉ trả về tiếng Anh."
+                f"Dịch yêu cầu vẽ ảnh sau sang mô tả nhiếp ảnh/kiến trúc tiếng"
+                f" Anh ngắn gọn, chân thực: '{user_input}'. Chỉ trả về tiếng Anh."
             ),
         )
         if t_res.text:
           image_prompt_en = t_res.text.strip()
       except Exception:
         pass
-# BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG (TÌM KIẾM ĐA VÒNG + PYTHON + VẼ ẢNH)
+# BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG (thụt lề 2 dấu cách)
   auto_sources_text = ""
   found_links_summary = ""
   if need_search:
@@ -1270,15 +1363,14 @@ if chat_submission or voice_prompt_audio:
       sources, engine = deep_multi_search(
           search_queries, tavily_key=tavily_key, max_per_query=3
       )
-      # Vòng 2 tự động bổ sung nếu bật Suy nghĩ sâu hoặc kết quả vòng 1 còn ít
       if sources and (deep_reasoning_mode or len(sources) < 3):
         try:
           initial_summary = "\n".join([s["title"] for s in sources])
           follow_prompt = (
               f"Câu hỏi: '{user_input}'. Vòng 1 đã tìm thấy:\n{initial_summary}\n"
-              "Nếu còn thiếu số liệu đối chiếu hoặc góc nhìn quan trọng, hãy"
-              " trả về 1 từ khóa tìm kiếm tiếng Việt bổ sung duy nhất (nếu đã"
-              " đủ thì trả về chữ: DU):"
+              "Nếu còn thiếu số liệu đối chiếu hoặc đơn giá quan trọng, hãy trả"
+              " về 1 từ khóa tìm kiếm tiếng Việt bổ sung duy nhất (nếu đã đủ"
+              " thì trả về chữ: DU):"
           )
           f_res = client.models.generate_content(
               model="gemini-2.5-flash", contents=follow_prompt
@@ -1339,8 +1431,276 @@ if chat_submission or voice_prompt_audio:
       generated_art_bytes, art_engine_used = generate_pro_image(image_prompt_en)
       if not generated_art_bytes:
         st.warning(f"⚠️ {art_engine_used}")
+# BƯỚC 2.5: TÁC VỤ ĐIỀU HÀNH CẤP CAO V16.0 (thụt lề 2 dấu cách)
+  enterprise_downloads = []
+  u_lower = user_input.lower()
 
-  # BƯỚC 3: TỔNG HỢP TƯ DUY CON NGƯỜI & TRÍCH LỌC TÀI LIỆU SIÊU DÀI (RAG)
+  # A. So sánh đối chiếu 2 tài liệu (Hợp đồng / Báo giá)
+  doc_items = re.findall(
+      r"--- (?:PDF|WORD|FILE): (.*?) ---\n(.*?)(?=\n--- (?:PDF|WORD|FILE):|\Z)",
+      doc_context,
+      re.DOTALL,
+  )
+  if len(doc_items) >= 2 and any(
+      k in u_lower
+      for k in ["so sánh", "đối chiếu", "khác nhau", "sửa đổi", "diff"]
+  ):
+    name_1, txt_1 = doc_items[-2]
+    name_2, txt_2 = doc_items[-1]
+    diff_report = compare_two_documents(name_1, txt_1, name_2, txt_2)
+    doc_context += (
+        f"\n\n=== BÁO CÁO ĐỐI CHIẾU TỰ ĐỘNG GIỮA [{name_1}] VÀ [{name_2}] ===\n"
+        f"{diff_report}\n"
+    )
+
+  # B. Lập Bảng Dự Toán Xây Dựng / Bóc Tách Khối Lượng Chuẩn Mẫu Excel (.xlsx)
+  if any(
+      k in u_lower
+      for k in [
+          "dự toán",
+          "bóc tách",
+          "bốc tách",
+          "khối lượng",
+          "boq",
+          "tiên lượng",
+      ]
+  ) and any(
+      k in u_lower
+      for k in ["excel", ".xlsx", "bảng tính", "xuất bảng", "lập dự toán"]
+  ):
+    with st.spinner(
+        "🏗️ Đang lập bảng dự toán xây dựng chuẩn mẫu Excel (.xlsx)..."
+    ):
+      try:
+        boq_parts = [
+            types.Part.from_text(
+                text=(
+                    f"Yêu cầu: '{user_input}'. Dựa trên bản vẽ/tài liệu:\n"
+                    + doc_context[:20000]
+                    + "\nHãy bóc tách khối lượng và lập bảng dự toán chi tiết"
+                    " theo đơn giá thị trường Việt Nam năm 2026. Trả về ĐÚNG"
+                    " mảng JSON sau (không giải thích):\n"
+                    '[{"STT": 1, "Ma_Hieu": "AF.11111", "Ten_Cong_Tac": "...",'
+                    ' "Don_Vi": "m3", "Khoi_Luong": 10.5, "Don_Gia_VL":'
+                    ' 1200000, "Don_Gia_NC": 350000, "Don_Gia_May": 100000,'
+                    ' "Thanh_Tien": 17325000, "Ghi_Chu": "..."}]'
+                )
+            )
+        ]
+        for _, img_obj in uploaded_images:
+          ib = BytesIO()
+          img_obj.save(ib, format="PNG")
+          boq_parts.append(
+              types.Part.from_bytes(data=ib.getvalue(), mime_type="image/png")
+          )
+        b_res = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[types.Content(role="user", parts=boq_parts)],
+        )
+        b_match = re.search(r"\[.*\]", b_res.text or "", re.DOTALL)
+        if b_match:
+          boq_rows = json.loads(b_match.group(0))
+          df_boq = pd.DataFrame(boq_rows)
+          bbuf = BytesIO()
+          with pd.ExcelWriter(bbuf, engine="openpyxl") as writer:
+            df_boq.to_excel(writer, sheet_name="Du_Toan_Chi_Tiet", index=False)
+          enterprise_downloads.append((
+              "Bang_Du_Toan_Khoi_Luong_2026.xlsx",
+              bbuf.getvalue(),
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          ))
+      except Exception:
+        pass
+# C. Tạo Slide PowerPoint (.pptx) (thụt lề 2 dấu cách)
+  if any(
+      k in u_lower
+      for k in ["powerpoint", "pptx", "làm slide", "tạo slide", "thuyết trình"]
+  ):
+    with st.spinner("📊 Đang biên soạn bài thuyết trình PowerPoint (.pptx)..."):
+      try:
+        ppt_prompt = (
+            f"Dựa trên yêu cầu: '{user_input}' và ngữ cảnh:\n{doc_context[:15000]}\n"
+            "Hãy biên soạn cấu trúc 5-8 slide thuyết trình chuyên nghiệp. Trả về"
+            " ĐÚNG định dạng JSON sau (không giải thích):\n"
+            '{"deck_title": "Tiêu đề bài thuyết trình", "slides": [{"title":'
+            ' "Tiêu đề slide 1", "bullets": ["Ý chính 1", "Ý chính 2", "Ý'
+            ' chính 3"]}]}'
+        )
+        p_res = client.models.generate_content(
+            model="gemini-2.5-flash", contents=ppt_prompt
+        )
+        p_match = re.search(r"\{.*\}", p_res.text or "", re.DOTALL)
+        if p_match:
+          p_json = json.loads(p_match.group(0))
+          pptx_bytes = create_pptx_from_json(
+              p_json.get("slides", []), p_json.get("deck_title", "Thuyết Trình")
+          )
+          enterprise_downloads.append((
+              "Bai_Thuyet_Trinh_AI.pptx",
+              pptx_bytes,
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          ))
+      except Exception:
+        pass
+
+  # D. Trích xuất Hóa đơn / Chứng từ sang bảng kế toán Excel (.xlsx)
+  if any(
+      k in u_lower for k in ["hóa đơn", "chứng từ", "biên lai", "ocr"]
+  ) and any(k in u_lower for k in ["excel", "bảng kê", "kế toán", ".xlsx"]):
+    with st.spinner(
+        "🧾 Đang bóc tách hóa đơn chứng từ ra bảng Excel kế toán..."
+    ):
+      try:
+        ocr_parts = [
+            types.Part.from_text(
+                text=(
+                    "Trích xuất toàn bộ hóa đơn/chứng từ trong các tệp/ảnh đính"
+                    " kèm và tài liệu sau thành JSON mảng các dòng kế toán:\n"
+                    '[{"Ngay_HD": "dd/mm/yyyy", "So_HD": "...", "Nha_Cung_Cap":'
+                    ' "...", "MST": "...", "Tien_Truoc_Thue": 0, "Thue_VAT":'
+                    ' 0, "Tong_Cong": 0, "Noi_Dung": "..."}]\nNgữ cảnh chữ:\n'
+                    + doc_context[:15000]
+                )
+            )
+        ]
+        for _, img_obj in uploaded_images:
+          ib = BytesIO()
+          img_obj.save(ib, format="PNG")
+          ocr_parts.append(
+              types.Part.from_bytes(data=ib.getvalue(), mime_type="image/png")
+          )
+        o_res = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[types.Content(role="user", parts=ocr_parts)],
+        )
+        o_match = re.search(r"\[.*\]", o_res.text or "", re.DOTALL)
+        if o_match:
+          rows = json.loads(o_match.group(0))
+          df_inv = pd.DataFrame(rows)
+          ebuf = BytesIO()
+          with pd.ExcelWriter(ebuf, engine="openpyxl") as writer:
+            df_inv.to_excel(writer, sheet_name="Bang_Ke_Hoa_Don", index=False)
+          enterprise_downloads.append((
+              "Bang_Ke_Hoa_Don_Ke_Toan.xlsx",
+              ebuf.getvalue(),
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          ))
+      except Exception:
+        pass
+# E. Tạo file Lịch hẹn (.ics) (thụt lề 2 dấu cách)
+  if any(
+      k in u_lower
+      for k in ["lên lịch", "nhắc việc", "nhắc tôi", "tạo lịch", "lịch họp"]
+  ):
+    with st.spinner("📅 Đang tạo tệp lịch hẹn (.ics)..."):
+      try:
+        cal_prompt = (
+            f"Thời gian hiện tại: {current_time_vn}. Yêu cầu: '{user_input}'.\n"
+            "Trả về ĐÚNG JSON sau để tạo lịch hẹn:\n"
+            '{"summary": "Tên sự kiện", "start_iso": "YYYY-MM-DDTHH:MM:00",'
+            ' "duration_minutes": 60, "description": "Ghi chú chi tiết"}'
+        )
+        cal_res = client.models.generate_content(
+            model="gemini-2.5-flash", contents=cal_prompt
+        )
+        c_match = re.search(r"\{.*?\}", cal_res.text or "", re.DOTALL)
+        if c_match:
+          c_data = json.loads(c_match.group(0))
+          ics_bytes = create_ics_calendar_file(
+              c_data.get("summary", "Lịch hẹn AI"),
+              c_data.get("start_iso", "2026-12-31T09:00:00"),
+              int(c_data.get("duration_minutes", 60)),
+              c_data.get("description", ""),
+          )
+          enterprise_downloads.append(
+              ("Lich_Hen_Nhac_Viec.ics", ics_bytes, "text/calendar")
+          )
+      except Exception:
+        pass
+
+  # F. Tạo mã QR Code (.png)
+  if any(k in u_lower for k in ["tạo mã qr", "tạo qr", "mã qr", "qr code"]):
+    with st.spinner("📱 Đang tạo mã QR sắc nét..."):
+      try:
+        qr_prompt = (
+            f"Trích xuất chính xác nội dung/đường link/thông tin cần mã hóa"
+            f" thành mã QR từ yêu cầu: '{user_input}'. Chỉ trả về chuỗi nội"
+            " dung thuần túy, không giải thích."
+        )
+        q_res = client.models.generate_content(
+            model="gemini-2.5-flash", contents=qr_prompt
+        )
+        qr_content = (q_res.text or user_input).strip()
+        qr_bytes = create_qr_code_image(qr_content)
+        enterprise_downloads.append(("Ma_QR_Code.png", qr_bytes, "image/png"))
+      except Exception:
+        pass
+
+  # G. Gộp nhiều ảnh chụp thành 1 tệp PDF duy nhất
+  if uploaded_images and any(
+      k in u_lower
+      for k in ["gộp ảnh", "thành pdf", "sang pdf", "ra pdf", "gộp thành pdf"]
+  ):
+    with st.spinner("📑 Đang gộp các hình ảnh thành 1 tệp PDF..."):
+      try:
+        pdf_bytes = merge_images_to_pdf(uploaded_images)
+        enterprise_downloads.append(
+            ("Tai_Lieu_Gop_Tu_Anh.pdf", pdf_bytes, "application/pdf")
+        )
+      except Exception:
+        pass
+
+  # H. Điền tự động thông tin vào biểu mẫu / hợp đồng Word (.docx)
+  docx_files = [f for f in attached_files if f.name.lower().endswith(".docx")]
+  if docx_files and any(
+      k in u_lower
+      for k in [
+          "điền mẫu",
+          "điền thông tin",
+          "điền vào hợp đồng",
+          "soạn theo mẫu",
+      ]
+  ):
+    with st.spinner("📝 Đang tự động điền thông tin vào biểu mẫu Word..."):
+      try:
+        src_doc = Document(BytesIO(docx_files[0].getvalue()))
+        sample_paras = "\n".join(
+            [p.text for p in src_doc.paragraphs if p.text.strip()][:40]
+        )
+        fill_prompt = (
+            f"Yêu cầu và thông tin người dùng cung cấp: '{user_input}'.\n"
+            f"Nội dung biểu mẫu Word gốc:\n{sample_paras}\n"
+            "Hãy trả về JSON ánh xạ các cụm từ/chỗ trống cần thay thế trong mẫu"
+            ' sang thông tin mới: {"cum_tu_cu_1": "gia_tri_moi_1", ...}'
+        )
+        f_res = client.models.generate_content(
+            model="gemini-2.5-flash", contents=fill_prompt
+        )
+        f_match = re.search(r"\{.*\}", f_res.text or "", re.DOTALL)
+        if f_match:
+          replacements = json.loads(f_match.group(0))
+          for p in src_doc.paragraphs:
+            for old_txt, new_txt in replacements.items():
+              if old_txt in p.text:
+                p.text = p.text.replace(old_txt, str(new_txt))
+          for table in src_doc.tables:
+            for row in table.rows:
+              for cell in row.cells:
+                for old_txt, new_txt in replacements.items():
+                  if old_txt in cell.text:
+                    cell.text = cell.text.replace(old_txt, str(new_txt))
+          out_docx = BytesIO()
+          src_doc.save(out_docx)
+          enterprise_downloads.append((
+              f"Da_Dien_{docx_files[0].name}",
+              out_docx.getvalue(),
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          ))
+      except Exception:
+        pass
+
+  converted_files_ready.extend(enterprise_downloads)
+# BƯỚC 3: TỔNG HỢP TƯ DUY CON NGƯỜI & TRÍCH LỌC TÀI LIỆU SIÊU DÀI (RAG)
   base_persona = expert_personas[selected_role]
   full_instruction = (
       f"{base_persona}\n"
@@ -1392,7 +1752,14 @@ if chat_submission or voice_prompt_audio:
         f"\n[Hệ thống đã vẽ xong ảnh minh họa bằng {art_engine_used}. Hãy giới"
         " thiệu tự nhiên bức ảnh này.]\n"
     )
-# BƯỚC 4: CHẾ ĐỘ SUY NGHĨ SÂU & XUẤT CÂU TRẢ LỜI (thụt lề 2 dấu cách)
+  if converted_files_ready:
+    ready_names = [c[0] for c in converted_files_ready]
+    full_instruction += (
+        f"\n[HỆ THỐNG ĐÃ TẠO XONG CÁC TỆP TẢI VỀ: {', '.join(ready_names)}. Hãy"
+        " thông báo cho người dùng bấm nút tải về ngay bên dưới.]\n"
+    )
+
+  # BƯỚC 4: CHẾ ĐỘ SUY NGHĨ SÂU & XUẤT CÂU TRẢ LỜI
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
@@ -1506,7 +1873,7 @@ if chat_submission or voice_prompt_audio:
 
         if converted_files_ready:
           st.success(
-              "✅ Đã chuyển đổi định dạng tệp thành công! Bấm tải về bên dưới:"
+              "✅ Đã tạo / chuyển đổi tệp thành công! Bấm tải về bên dưới:"
           )
           for c_idx, (c_name, c_bytes, c_mime) in enumerate(
               converted_files_ready
@@ -1532,7 +1899,7 @@ if chat_submission or voice_prompt_audio:
           st.rerun()
       except Exception:
         pass
-# Thụt lề 4 dấu cách (thẳng hàng dọc với `if (` ở đầu Phần 15)
+# Thụt lề 4 dấu cách (thẳng hàng dọc với `if (` ở đầu Phần 20)
     if not success:
       chat_history = []
       uploaded_video_refs = []
@@ -1615,8 +1982,7 @@ if chat_submission or voice_prompt_audio:
 
           if converted_files_ready:
             st.success(
-                "✅ Đã chuyển đổi định dạng tệp thành công! Bấm tải về bên"
-                " dưới:"
+                "✅ Đã tạo / chuyển đổi tệp thành công! Bấm tải về bên dưới:"
             )
             for c_idx, (c_name, c_bytes, c_mime) in enumerate(
                 converted_files_ready
