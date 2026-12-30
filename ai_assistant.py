@@ -1951,7 +1951,7 @@ if chat_submission or voice_prompt_audio:
                   if os.path.exists(tmp_v_path):
                     os.remove(tmp_v_path)
                 for yt_url in youtube_urls_in_chat:
-            parts.append(
+                  parts.append(
                 types.Part(
                     file_data=types.FileData(file_uri=yt_url.strip())
                 )
