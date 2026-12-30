@@ -1361,7 +1361,7 @@ if chat_submission or voice_prompt_audio:
           st.rerun()
       except Exception:
         pass
-      if not success:
+    if not success:
       chat_history = []
       uploaded_video_refs = []
 
