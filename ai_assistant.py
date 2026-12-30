@@ -1141,6 +1141,11 @@ if chat_submission or voice_prompt_audio:
             " Hãy thông báo ngắn gọn cho người dùng bấm nút tải về ngay bên dưới.]\n"
         )
 # Vẫn nằm trong khối `if chat_submission or voice_prompt_audio:` (thụt lề 2 dấu cách)
+# Nhận diện link YouTube dán trực tiếp trong khung chat để gửi cho Gemini xem
+  youtube_urls_in_chat = re.findall(
+      r"(https?://(?:www\.|m\.)?(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)[^\s]+)",
+      user_input,
+  )
   for file in attached_files:
     fname = file.name.lower()
     attached_names.append(file.name)
@@ -1838,6 +1843,7 @@ if chat_submission or voice_prompt_audio:
         and groq_key
         and not uploaded_images
         and not uploaded_videos
+        and not youtube_urls_in_chat
         and len(full_instruction) < 18000
     ):
       try:
@@ -1944,7 +1950,12 @@ if chat_submission or voice_prompt_audio:
                 finally:
                   if os.path.exists(tmp_v_path):
                     os.remove(tmp_v_path)
-
+                for yt_url in youtube_urls_in_chat:
+            parts.append(
+                types.Part(
+                    file_data=types.FileData(file_uri=yt_url.strip())
+                )
+            )
         chat_history.append(types.Content(role=role, parts=parts))
 
       priority_models = (
