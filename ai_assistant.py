@@ -868,7 +868,8 @@ for idx, msg in enumerate(active_messages):
               st.warning("⚠️ Không tạo được giọng đọc lúc này.")
 
 # -------------------- 9. KHUNG NHẬP GIỌNG NÓI (MICRO) & ĐA PHƯƠNG TIỆN --------------------
-voice_prompt_audio = st.audio_input("🎙️ Bấm micro để nói trực tiếp với AI:")
+with st.popover("🎙️ Nói chuyện bằng giọng nói"):
+  voice_prompt_audio = st.audio_input("Bấm vào biểu tượng micro bên dưới để bắt đầu nói:")
 
 chat_submission = st.chat_input(
     "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc đính kèm PDF, Word, Excel, CAD, MP3, Video...",
