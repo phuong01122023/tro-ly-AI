@@ -687,10 +687,7 @@ def convert_attached_files(
           if os.path.exists(mp3_path):
             os.remove(mp3_path)
      # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) KHỔ NGANG CHUẨN TRÌNH KÝ
-      elif fname_lower.endswith((".xlsx", ".docx")) and any(
-          k in cmd
-          for k in ["sang pdf", "thành pdf", "ra pdf", ".pdf", "chuyển pdf"]
-      ):
+      elif fname_lower.endswith((".xlsx", ".docx")) and "pdf" in cmd:
         from matplotlib.backends.backend_pdf import PdfPages
 
         pdf_buf = BytesIO()
@@ -701,10 +698,13 @@ def convert_attached_files(
               df_s = pd.read_excel(excel_obj, sheet_name=s_name).fillna("")
               if df_s.empty:
                 continue
+              df_str = df_s.astype(str).map(
+                  lambda x: x.replace("\n", " ")[:35]
+              )
               rows_per_page = 28
-              total_rows = len(df_s)
+              total_rows = len(df_str)
               for start_r in range(0, min(total_rows, 280), rows_per_page):
-                chunk_df = df_s.iloc[start_r : start_r + rows_per_page]
+                chunk_df = df_str.iloc[start_r : start_r + rows_per_page]
                 fig, ax = plt.subplots(figsize=(11.69, 8.27))
                 ax.axis("off")
                 ax.set_title(
@@ -714,7 +714,7 @@ def convert_attached_files(
                     pad=10,
                 )
                 tbl = ax.table(
-                    cellText=chunk_df.values,
+                    cellText=chunk_df.values.tolist(),
                     colLabels=[str(c)[:30] for c in chunk_df.columns],
                     loc="center",
                     cellLoc="left",
