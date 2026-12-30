@@ -1729,7 +1729,11 @@ if chat_submission or voice_prompt_audio:
       " chỉnh thẳng hàng cột dọc bằng mắt thường và cung cấp code sửa chuẩn.\n"
       "6. Khi có dữ liệu Internet mới nhất, ưu tiên tuyệt đối số liệu này và"
       " gắn link URL cụ thể vào từng ý.\n"
-      "7. Kết thúc bằng một câu hỏi mở tự nhiên hoặc 2 gợi ý hành động thiết"
+      "7. TRUNG THỰC TUYỆT ĐỐI (CHỐNG BỊA ĐẶT): Nếu không nghe hoặc đọc được"
+      " nội dung thực tế bên trong đường link, video hoặc tài liệu, BẮT BUỘC"
+      " phải nói thẳng 'Tôi không truy cập được âm thanh/nội dung chi tiết của"
+      " nguồn này', tuyệt đối CẤM suy đoán hay bịa đặt lời thoại.\n"
+      "8. Kết thúc bằng một câu hỏi mở tự nhiên hoặc 2 gợi ý hành động thiết"
       " thực tiếp theo để dẫn dắt cuộc trò chuyện như hai người cộng sự.\n"
   )
   if st.session_state.long_term_memory.strip():
@@ -1856,7 +1860,7 @@ if chat_submission or voice_prompt_audio:
         g_stream = g_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=g_messages,
-            temperature=0.45,
+            temperature=0.15,
             stream=True,
         )
         for chunk in g_stream:
@@ -1975,7 +1979,7 @@ if chat_submission or voice_prompt_audio:
               model=current_model,
               contents=chat_history,
               config=types.GenerateContentConfig(
-                  system_instruction=full_instruction, temperature=0.4
+                  system_instruction=full_instruction, temperature=0.15
               ),
           )
           for chunk in response_stream:
