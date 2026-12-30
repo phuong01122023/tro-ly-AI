@@ -1018,7 +1018,14 @@ with st.sidebar:
     with c2:
       if st.button("Xóa link", use_container_width=True):
         st.session_state.website_context = ""
-
+    if st.session_state.website_context:
+      st.caption(f"📄 Đã nạp: **{st.session_state.website_title}** ({len(st.session_state.website_context):,} ký tự)")
+      st.text_area(
+          "Xem trước nội dung web đã đọc:",
+          value=st.session_state.website_context[:3000],
+          height=150,
+          disabled=True,
+      )
   st.divider()
   if st.button("🔒 Khóa màn hình ngay", use_container_width=True):
     st.session_state.authenticated = False
