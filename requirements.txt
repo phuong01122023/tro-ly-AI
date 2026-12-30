@@ -18,3 +18,5 @@ youtube-transcript-api
 edge-tts
 pdfplumber
 moviepy
+python-pptx
+qrcode
