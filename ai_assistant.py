@@ -51,8 +51,8 @@ def get_vietnam_time_str() -> str:
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
 # -------------------- 2. HỆ THỐNG LƯU TRỮ ĐA CUỘC TRÒ CHUYỆN --------------------
-SESSIONS_FILE = "chat_sessions_v12.json"
-MEMORY_FILE = "long_term_memory_v12.json"
+SESSIONS_FILE = "chat_sessions_v13.json"
+MEMORY_FILE = "long_term_memory_v13.json"
 
 def load_all_sessions() -> dict:
   if os.path.exists(SESSIONS_FILE):
@@ -164,7 +164,7 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     )
 
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/12.5)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/13.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -364,7 +364,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V12.5", level=1)
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V13.0", level=1)
   doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
   doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
@@ -604,7 +604,7 @@ def convert_attached_files(
 
   return converted_outputs
 # -------------------- 6. KHỞI TẠO GIAO DIỆN & BỘ NHỚ --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V12.5", page_icon="🧠", layout="wide")
+st.set_page_config(page_title="Siêu Trợ Lý AI V13.0", page_icon="🧠", layout="wide")
 
 if "sessions" not in st.session_state:
   st.session_state.sessions = load_all_sessions()
@@ -632,7 +632,7 @@ st.session_state.session_dataframes.setdefault(current_sid, {})
 
 st.title(f"🧠 {current_session['title']}")
 st.caption(
-    f"🕒 {get_vietnam_time_str()} | Giọng nói 2 chiều • Chuyển đổi File • CAD • Video"
+    f"🕒 {get_vietnam_time_str()} | Tư duy con người • Giọng nói • Chuyển đổi File"
 )
 
 if current_session["doc_names"]:
@@ -734,8 +734,7 @@ with st.sidebar:
   expert_personas = {
       "🌟 Trợ lý Toàn năng (Tư duy chiến lược)": (
           "Bạn là Siêu Trợ Lý AI cá nhân xuất sắc, tư duy logic sắc bén và"
-          " giao tiếp chủ động. Trả lời đi thẳng vào trọng tâm bằng gạch đầu"
-          " dòng rõ ràng."
+          " giao tiếp chủ động như một cộng sự thân tín."
       ),
       "⚖️ Chuyên gia Pháp lý & Hợp đồng": (
           "Bạn là Luật sư & Chuyên gia Pháp lý cấp cao tại Việt Nam. Luôn phân"
@@ -763,9 +762,9 @@ with st.sidebar:
 
   model_options = [
       "groq-llama-3.3-70b (Siêu tốc & Miễn phí)",
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
       "gemini-3.5-flash-lite",
-      "gemini-3.5-flash",
-      "gemini-3.6-flash",
   ]
   model_choice = st.selectbox(
       "Bộ não ưu tiên:", model_options, index=0 if groq_key else 1
@@ -867,9 +866,11 @@ for idx, msg in enumerate(active_messages):
             else:
               st.warning("⚠️ Không tạo được giọng đọc lúc này.")
 
-# -------------------- 9. KHUNG NHẬP GIỌNG NÓI (MICRO) & ĐA PHƯƠNG TIỆN --------------------
+# -------------------- 9. KHUNG NHẬP GIỌNG NÓI (MICRO POPOVER) & ĐA PHƯƠNG TIỆN --------------------
 with st.popover("🎙️ Nói chuyện bằng giọng nói"):
-  voice_prompt_audio = st.audio_input("Bấm vào biểu tượng micro bên dưới để bắt đầu nói:")
+  voice_prompt_audio = st.audio_input(
+      "Bấm vào biểu tượng micro bên dưới để bắt đầu nói:"
+  )
 
 chat_submission = st.chat_input(
     "Nhập yêu cầu, dán ảnh (Ctrl+V) hoặc đính kèm PDF, Word, Excel, CAD, MP3, Video...",
@@ -935,7 +936,7 @@ if chat_submission or voice_prompt_audio:
             f"\n[HỆ THỐNG ĐÃ CHUYỂN ĐỔI THÀNH CÔNG CÁC TỆP SAU: {', '.join(names_list)}."
             " Hãy thông báo ngắn gọn cho người dùng bấm nút tải về ngay bên dưới.]\n"
         )
-
+# Vẫn nằm trong khối `if chat_submission or voice_prompt_audio:` (thụt lề 2 dấu cách)
   for file in attached_files:
     fname = file.name.lower()
     attached_names.append(file.name)
@@ -1041,23 +1042,25 @@ if chat_submission or voice_prompt_audio:
 # Vẫn nằm trong khối `if chat_submission or voice_prompt_audio:` (thụt lề 2 dấu cách)
   client = genai.Client(api_key=gemini_key)
   gemini_models = [
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
       "gemini-3.5-flash-lite",
       "gemini-3.5-flash",
-      "gemini-3.6-flash",
-      "gemini-3.8-flash",
   ]
+  current_time_vn = get_vietnam_time_str()
 
-  # BƯỚC 1: BỘ ĐIỀU PHỐI ĐA NHIỆM 0.2 GIÂY
+  # BƯỚC 1: BỘ ĐIỀU PHỐI ĐA NHIỆM & ĐỌC VỊ Ý ĐỊNH NGẦM (0.2 GIÂY)
   need_search = False
   search_queries = [user_input]
   need_python = False
   need_draw = False
   image_prompt_en = ""
+  hidden_intent = ""
 
   if not uploaded_images and not uploaded_videos and not converted_files_ready:
     router_prompt = (
-        f"Thời gian: {get_vietnam_time_str()}.\n"
-        f"Trí nhớ hiện có: '{st.session_state.long_term_memory}'\n"
+        f"Thời gian thực hiện tại: {current_time_vn}.\n"
+        f"Trí nhớ về người dùng: '{st.session_state.long_term_memory}'\n"
         f"Tài liệu đang mở trong phiên chat: {current_session['doc_names']}\n"
         f"Câu nói mới: '{user_input}'\n"
         "Trả về ĐÚNG JSON sau (không giải thích):\n"
@@ -1065,10 +1068,12 @@ if chat_submission or voice_prompt_audio:
         ' "python": true/false, "draw": true/false, "image_prompt": "mô tả'
         ' nhiếp ảnh tiếng Anh chi tiết nếu draw=true", "new_fact": "thông tin'
         ' cá nhân/sở thích mới (để rỗng nếu không có)", "chat_title": "tiêu đề'
-        ' ngắn gọn 4-6 từ cho cuộc trò chuyện này"}\n'
+        ' ngắn gọn 4-6 từ", "hidden_intent": "mục tiêu thực sự hoặc nỗi lo'
+        ' tiềm ẩn đằng sau câu hỏi này"}\n'
         "Quy tắc:\n"
         "- search=true KHI hỏi tin tức mới, số lượng, giá cả, lãnh đạo, quy"
-        " định pháp luật, sự kiện thực tế bên ngoài tài liệu.\n"
+        " định pháp luật, sự kiện thực tế. BẮT BUỘC chèn năm 2026 hoặc ngày"
+        " tháng hiện tại vào queries nếu hỏi thông tin biến động.\n"
         "- python=true KHI tính toán số học phức tạp, thống kê Excel/CSV hoặc"
         " vẽ biểu đồ.\n"
         "- draw=true KHI yêu cầu vẽ tranh, tạo hình ảnh minh họa."
@@ -1081,7 +1086,7 @@ if chat_submission or voice_prompt_audio:
             model="llama-3.1-8b-instant",
             messages=[{"role": "user", "content": router_prompt}],
             temperature=0.0,
-            max_tokens=250,
+            max_tokens=300,
         )
         router_raw = r_res.choices[0].message.content or ""
       except Exception:
@@ -1090,7 +1095,7 @@ if chat_submission or voice_prompt_audio:
     if not router_raw:
       try:
         r_res = client.models.generate_content(
-            model="gemini-3.5-flash-lite", contents=router_prompt
+            model="gemini-2.5-flash", contents=router_prompt
         )
         router_raw = r_res.text or ""
       except Exception:
@@ -1106,6 +1111,7 @@ if chat_submission or voice_prompt_audio:
         need_python = bool(r_data.get("python")) and python_interpreter_mode
         need_draw = bool(r_data.get("draw")) and image_gen_enabled
         image_prompt_en = str(r_data.get("image_prompt", "")).strip()
+        hidden_intent = str(r_data.get("hidden_intent", "")).strip()
 
         ai_title = str(r_data.get("chat_title", "")).strip()
         if len(active_messages) == 1 and ai_title:
@@ -1132,7 +1138,7 @@ if chat_submission or voice_prompt_audio:
     if not image_prompt_en or any(ord(c) > 127 for c in image_prompt_en):
       try:
         t_res = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
+            model="gemini-2.5-flash",
             contents=(
                 f"Dịch yêu cầu vẽ ảnh sau sang mô tả nhiếp ảnh tiếng Anh ngắn"
                 f" gọn, chân thực: '{user_input}'. Chỉ trả về tiếng Anh."
@@ -1142,8 +1148,7 @@ if chat_submission or voice_prompt_audio:
           image_prompt_en = t_res.text.strip()
       except Exception:
         pass
-
-  # BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG
+# BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG (thụt lề 2 dấu cách)
   auto_sources_text = ""
   found_links_summary = ""
   if need_search:
@@ -1169,13 +1174,15 @@ if chat_submission or voice_prompt_audio:
           if dataframes_dict
           else "Không có bảng."
       )
+      extra_data = (auto_sources_text or st.session_state.website_context)[:3000]
       coder_prompt = (
-          f"Câu hỏi: '{user_input}' | {df_info}. Viết code Python ngắn gọn"
-          " (dùng `print()` và `plt`, không `plt.show()`):"
+          f"Câu hỏi: '{user_input}' | {df_info} | Dữ liệu tham khảo:"
+          f" {extra_data}. Viết code Python ngắn gọn (dùng `print()` và"
+          " `plt`, không `plt.show()`):"
       )
       try:
         c_res = client.models.generate_content(
-            model="gemini-3.5-flash-lite", contents=coder_prompt
+            model="gemini-2.5-flash", contents=coder_prompt
         )
         raw_c = (c_res.text or "").strip()
         match = re.search(r"```(?:python)?\n(.*?)```", raw_c, re.DOTALL)
@@ -1195,27 +1202,35 @@ if chat_submission or voice_prompt_audio:
       if not generated_art_bytes:
         st.warning(f"⚠️ {art_engine_used}")
 
-  # BƯỚC 3: TỔNG HỢP LUẬT CHƠI & NGỮ CẢNH
+  # BƯỚC 3: TỔNG HỢP TƯ DUY & PHONG CÁCH CON NGƯỜI (HUMAN-LIKE COGNITION)
   base_persona = expert_personas[selected_role]
   full_instruction = (
       f"{base_persona}\n"
-      "QUY TẮC CỐT LÕI:\n"
-      "1. Thời gian thực hiện tại là: " + get_vietnam_time_str() + ".\n"
-      "2. Luôn bám sát lịch sử cuộc trò chuyện hiện tại và toàn bộ tài liệu,"
-      " bản vẽ CAD, nội dung gỡ băng âm thanh đang ghim trong phiên chat này.\n"
-      "3. KHI PHÂN TÍCH LỖI CODE HOẶC ẢNH CHỤP MÀN HÌNH LỖI: Phải chỉ rõ"
-      " nguyên nhân gốc rễ ngay câu đầu tiên, chỉ định chính xác số dòng,"
-      " cách căn chỉnh thẳng hàng cột dọc với dòng phía trên/dưới bằng mắt"
-      " thường, và cung cấp đoạn code mẫu đã sửa chuẩn xác.\n"
-      "4. Khi có dữ liệu Internet được cung cấp, BẮT BUỘC ưu tiên tuyệt đối"
-      " dữ liệu mới nhất này, đối chiếu kỹ số liệu và gắn link URL cụ thể"
-      " vào từng ý.\n"
-      "5. Luôn kết thúc câu trả lời bằng mục ngắn '💡 Gợi ý tiếp theo:' để hỏi"
-      " lại làm rõ nhu cầu hoặc đề xuất 2 bước hành động thiết thực.\n"
+      "BẢN SẮC TƯ DUY & GIAO TIẾP NHƯ CON NGƯỜI:\n"
+      "1. Thời gian thực hiện tại là: " + current_time_vn + ".\n"
+      "2. TƯ DUY THẤU HIỂU Ý ĐỊNH NGẦM: Đừng chỉ trả lời bề mặt câu chữ. Hãy"
+      " đặt mình vào vị trí của người dùng để giải quyết luôn cả mục tiêu"
+      " thực sự đằng sau câu hỏi của họ"
+      + (f" (Gợi ý ý định ngầm: {hidden_intent}).\n" if hidden_intent else ".\n")
+      + "3. VĂN PHONG TỰ NHIÊN, CÓ CHÍNH KIẾN: Tuyệt đối CẤM các câu mở đầu"
+      " sáo rỗng kiểu robot ('Dưới đây là...', 'Chắc chắn rồi...'). Hãy nói"
+      " chuyện tự nhiên, sắc sảo như một cố vấn thân tín ngồi đối diện; khi"
+      " người dùng cần lựa chọn, hãy mạnh dạn nêu rõ phương án bạn khuyên dùng"
+      " nhất kèm lý do thực tế thay vì chỉ liệt kê nước đôi.\n"
+      "4. BẮT NHỊP CẢM XÚC (EQ): Nếu người dùng đang vội hoặc bực mình vì lỗi,"
+      " hãy đi thẳng vào giải pháp nhanh gọn từng bước; nếu đang bàn kế hoạch,"
+      " hãy phân tích sâu sắc và gợi mở góc nhìn mới.\n"
+      "5. KHI PHÂN TÍCH LỖI CODE HOẶC ẢNH CHỤP MÀN HÌNH LỖI: Chỉ rõ nguyên"
+      " nhân gốc rễ ngay câu đầu tiên, chỉ định chính xác số dòng, cách căn"
+      " chỉnh thẳng hàng cột dọc bằng mắt thường và cung cấp code sửa chuẩn.\n"
+      "6. Khi có dữ liệu Internet mới nhất, ưu tiên tuyệt đối số liệu này và"
+      " gắn link URL cụ thể vào từng ý.\n"
+      "7. Kết thúc bằng một câu hỏi mở tự nhiên hoặc 2 gợi ý hành động thiết"
+      " thực tiếp theo để dẫn dắt cuộc trò chuyện như hai người cộng sự.\n"
   )
   if st.session_state.long_term_memory.strip():
     full_instruction += (
-        f"\nGhi nhớ về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
+        f"\nHiểu biết về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
     )
   if doc_context:
     full_instruction += (
@@ -1234,9 +1249,9 @@ if chat_submission or voice_prompt_audio:
   if generated_art_bytes:
     full_instruction += (
         f"\n[Hệ thống đã vẽ xong ảnh minh họa bằng {art_engine_used}. Hãy giới"
-        " thiệu ngắn gọn bức ảnh này.]\n"
+        " thiệu tự nhiên bức ảnh này.]\n"
     )
-# BƯỚC 4: CHẾ ĐỘ SUY NGHĨ SÂU & XUẤT CÂU TRẢ LỜI
+# BƯỚC 4: CHẾ ĐỘ SUY NGHĨ SÂU & XUẤT CÂU TRẢ LỜI (thụt lề 2 dấu cách)
   with st.chat_message("assistant"):
     response_placeholder = st.empty()
     full_response = ""
@@ -1244,39 +1259,53 @@ if chat_submission or voice_prompt_audio:
 
     if deep_reasoning_mode:
       with st.status(
-          "🧠 Đang suy luận từng bước & tự phản biện kiểm tra lỗi...",
+          "🧠 Đang suy luận đa chiều, đặt mình vào vị trí của bạn & tự phản biện...",
           expanded=False,
       ) as think_box:
         draft_analysis = ""
         if groq_key and len(full_instruction) < 16000:
-          try:
-            g_client = Groq(api_key=groq_key)
-            d_res = g_client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
-                messages=[
-                    {"role": "system", "content": full_instruction},
-                    {
-                        "role": "user",
-                        "content": (
-                            "Phân tích nháp và chỉ ra các bẫy/rủi ro tiềm ẩn"
-                            f" cho yêu cầu: {user_input}"
-                        ),
-                    },
-                ],
-                temperature=0.4,
-                max_tokens=1000,
-            )
-            draft_analysis = d_res.choices[0].message.content or ""
-          except Exception:
-            pass
+          for r_model in [
+              "deepseek-r1-distill-llama-70b",
+              "llama-3.3-70b-versatile",
+          ]:
+            try:
+              g_client = Groq(api_key=groq_key)
+              d_res = g_client.chat.completions.create(
+                  model=r_model,
+                  messages=[
+                      {"role": "system", "content": full_instruction},
+                      {
+                          "role": "user",
+                          "content": (
+                              "Hãy suy nghĩ thấu đáo như một chuyên gia dày dạn"
+                              " kinh nghiệm: (1) Mục tiêu thực sự của người dùng"
+                              " là gì? (2) Những góc khuất, bẫy rủi ro hoặc sai"
+                              " lầm thường gặp nhất ở vấn đề này là gì? (3)"
+                              " Phương án giải quyết sắc bén nhất là gì? Yêu"
+                              f" cầu: {user_input}"
+                          ),
+                      },
+                  ],
+                  temperature=0.4,
+                  max_tokens=1200,
+              )
+              raw_draft = d_res.choices[0].message.content or ""
+              draft_analysis = re.sub(
+                  r"<think>.*?</think>", "", raw_draft, flags=re.DOTALL
+              ).strip()
+              if draft_analysis:
+                break
+            except Exception:
+              continue
 
         if not draft_analysis:
           try:
             d_res = client.models.generate_content(
-                model="gemini-3.5-flash",
+                model="gemini-2.5-pro",
                 contents=(
-                    f"{full_instruction}\n\nHãy phân tích nháp và kiểm tra mọi"
-                    f" khía cạnh/rủi ro của yêu cầu: {user_input}"
+                    f"{full_instruction}\n\nHãy phân tích sâu như một cố vấn"
+                    " dày dạn kinh nghiệm: mục tiêu ngầm, các bẫy rủi ro tiềm"
+                    f" ẩn và giải pháp tối ưu cho yêu cầu: {user_input}"
                 ),
             )
             draft_analysis = d_res.text or ""
@@ -1285,17 +1314,17 @@ if chat_submission or voice_prompt_audio:
 
         if draft_analysis:
           full_instruction += (
-              "\n\n--- BẢN SUY LUẬN NHÁP & TỰ PHẢN BIỆN NỘI BỘ ---\n"
-              "Hãy rà soát bản phân tích nháp dưới đây, loại bỏ mọi sai sót"
-              " hoặc suy diễn thiếu căn cứ, chắt lọc những điểm sắc bén nhất"
-              " để viết ra câu trả lời hoàn chỉnh cuối cùng:\n"
+              "\n\n--- GÓC NHÌN CHUYÊN SÂU & TỰ PHẢN BIỆN NỘI BỘ ---\n"
+              "Dựa trên phân tích chiến lược dưới đây, hãy chắt lọc những ý"
+              " đắt giá nhất, loại bỏ mọi sự sáo rỗng và trò chuyện trực diện,"
+              " tự nhiên như một người cộng sự thông minh:\n"
               + draft_analysis
           )
         think_box.update(
-            label="✅ Đã hoàn tất suy luận sâu & kiểm chứng chéo!",
+            label="✅ Đã thấu hiểu vấn đề & hoàn tất phản biện!",
             state="complete",
         )
-
+# Vẫn nằm trong khối `with st.chat_message("assistant"):` (thụt lề 4 dấu cách)
     if (
         model_choice.startswith("groq-")
         and groq_key
@@ -1312,7 +1341,7 @@ if chat_submission or voice_prompt_audio:
         g_stream = g_client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=g_messages,
-            temperature=0.3,
+            temperature=0.45,
             stream=True,
         )
         for chunk in g_stream:
@@ -1362,6 +1391,7 @@ if chat_submission or voice_prompt_audio:
           st.rerun()
       except Exception:
         pass
+# Thụt lề 4 dấu cách (thẳng hàng dọc với `if (` ở đầu Phần 15)
     if not success:
       chat_history = []
       uploaded_video_refs = []
@@ -1408,7 +1438,7 @@ if chat_submission or voice_prompt_audio:
                     os.remove(tmp_v_path)
 
         chat_history.append(types.Content(role=role, parts=parts))
-# Vẫn nằm trong khối `if not success:` (thụt lề 6 dấu cách)
+
       priority_models = (
           [model_choice] + gemini_models
           if model_choice.startswith("gemini-")
@@ -1421,7 +1451,7 @@ if chat_submission or voice_prompt_audio:
               model=current_model,
               contents=chat_history,
               config=types.GenerateContentConfig(
-                  system_instruction=full_instruction, temperature=0.3
+                  system_instruction=full_instruction, temperature=0.4
               ),
           )
           for chunk in response_stream:
