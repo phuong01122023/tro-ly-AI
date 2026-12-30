@@ -189,7 +189,7 @@ def retrieve_relevant_doc_chunks(
   scored.sort(key=lambda x: (-x[0], x[1]))
   selected_indices = sorted([item[1] for item in scored[:20]])
   # Luôn giữ kèm 2 đoạn mở đầu để AI nắm bối cảnh tổng quan tài liệu
-  for head_idx in:
+  for head_idx in (0, 1):
     if head_idx < len(chunks) and head_idx not in selected_indices:
       selected_indices.insert(0, head_idx)
   selected_indices = sorted(list(set(selected_indices)))
