@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import contextlib
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
@@ -50,11 +51,62 @@ def get_vietnam_time_str() -> str:
       f"{days_vn[now.weekday()]}, ngày {now.strftime('%d/%m/%Y')}, lúc"
       f" {now.strftime('%H:%M:%S')} (Giờ Việt Nam, UTC+7)"
   )
-# -------------------- 2. HỆ THỐNG LƯU TRỮ ĐA CUỘC TRÒ CHUYỆN --------------------
-SESSIONS_FILE = "chat_sessions_v13.json"
-MEMORY_FILE = "long_term_memory_v13.json"
+# -------------------- 2. LƯU TRỮ VĨNH VIỄN (GITHUB CLOUD) & RAG TÀI LIỆU DÀI --------------------
+SESSIONS_FILE = "chat_sessions_v14.json"
+MEMORY_FILE = "long_term_memory_v14.json"
+
+def github_sync_read(filename: str) -> dict | None:
+  token = st.secrets.get("GITHUB_TOKEN", "").strip()
+  repo = st.secrets.get("GITHUB_REPO", "").strip()
+  if not token or not repo:
+    return None
+  url = f"https://github.com{repo}/contents/{filename}"
+  headers = {
+      "Authorization": f"token {token}",
+      "Accept": "application/vnd.github.v3+json",
+  }
+  try:
+    res = requests.get(url, headers=headers, timeout=8)
+    if res.status_code == 200:
+      content_b64 = res.json().get("content", "")
+      decoded = base64.b64decode(content_b64).decode("utf-8")
+      return json.loads(decoded)
+  except Exception:
+    pass
+  return None
+
+def github_sync_write(filename: str, payload: dict) -> None:
+  token = st.secrets.get("GITHUB_TOKEN", "").strip()
+  repo = st.secrets.get("GITHUB_REPO", "").strip()
+  if not token or not repo:
+    return
+  url = f"https://github.com{repo}/contents/{filename}"
+  headers = {
+      "Authorization": f"token {token}",
+      "Accept": "application/vnd.github.v3+json",
+  }
+  try:
+    sha = None
+    get_res = requests.get(url, headers=headers, timeout=8)
+    if get_res.status_code == 200:
+      sha = get_res.json().get("sha")
+    encoded_str = base64.b64encode(
+        json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    ).decode("utf-8")
+    body = {
+        "message": f"Auto-sync {filename}",
+        "content": encoded_str,
+    }
+    if sha:
+      body["sha"] = sha
+    requests.put(url, headers=headers, json=body, timeout=10)
+  except Exception:
+    pass
 
 def load_all_sessions() -> dict:
+  cloud_data = github_sync_read(SESSIONS_FILE)
+  if isinstance(cloud_data, dict) and cloud_data:
+    return cloud_data
   if os.path.exists(SESSIONS_FILE):
     try:
       with open(SESSIONS_FILE, "r", encoding="utf-8") as f:
@@ -85,15 +137,19 @@ def save_all_sessions(sessions: dict) -> None:
           "title": sdata.get("title", "Cuộc trò chuyện mới"),
           "created_at": sdata.get("created_at", ""),
           "messages": clean_msgs,
-          "doc_context": sdata.get("doc_context", "")[:80000],
+          "doc_context": sdata.get("doc_context", "")[:250000],
           "doc_names": sdata.get("doc_names", []),
       }
     with open(SESSIONS_FILE, "w", encoding="utf-8") as f:
       json.dump(clean_sessions, f, ensure_ascii=False, indent=2)
+    github_sync_write(SESSIONS_FILE, clean_sessions)
   except Exception:
     pass
 
 def load_persistent_memory() -> str:
+  cloud_mem = github_sync_read(MEMORY_FILE)
+  if isinstance(cloud_mem, dict) and "memory" in cloud_mem:
+    return cloud_mem.get("memory", "")
   if os.path.exists(MEMORY_FILE):
     try:
       with open(MEMORY_FILE, "r", encoding="utf-8") as f:
@@ -104,10 +160,42 @@ def load_persistent_memory() -> str:
 
 def save_persistent_memory(memory_text: str) -> None:
   try:
+    payload = {"memory": memory_text}
     with open(MEMORY_FILE, "w", encoding="utf-8") as f:
-      json.dump({"memory": memory_text}, f, ensure_ascii=False, indent=2)
+      json.dump(payload, f, ensure_ascii=False, indent=2)
+    github_sync_write(MEMORY_FILE, payload)
   except Exception:
     pass
+
+def retrieve_relevant_doc_chunks(
+    full_doc: str, query: str, max_chars: int = 55000
+) -> str:
+  """Tự động dò tìm các đoạn liên quan nhất trong tài liệu siêu dài (100-500 trang)."""
+  if len(full_doc) <= max_chars:
+    return full_doc
+  chunk_size = 2500
+  overlap = 300
+  chunks = []
+  for i in range(0, len(full_doc), chunk_size - overlap):
+    chunks.append(full_doc[i : i + chunk_size])
+
+  keywords = set(re.findall(r"\w{3,}", query.lower()))
+  scored = []
+  for idx, ch in enumerate(chunks):
+    ch_lower = ch.lower()
+    score = sum(ch_lower.count(kw) for kw in keywords)
+    scored.append((score, idx, ch))
+
+  scored.sort(key=lambda x: (-x[0], x[1]))
+  selected_indices = sorted([item[1] for item in scored[:20]])
+  # Luôn giữ kèm 2 đoạn mở đầu để AI nắm bối cảnh tổng quan tài liệu
+  for head_idx in:
+    if head_idx < len(chunks) and head_idx not in selected_indices:
+      selected_indices.insert(0, head_idx)
+  selected_indices = sorted(list(set(selected_indices)))
+  return "\n\n...[Trích đoạn liên quan]...\n\n".join(
+      [chunks[i] for i in selected_indices]
+  )[:max_chars]
 # -------------------- 3. ĐỌC WEBSITE & PHỤ ĐỀ YOUTUBE --------------------
 def is_public_host(hostname: str) -> bool:
   try:
@@ -155,7 +243,7 @@ def fetch_website_text(url: str) -> tuple[str, str]:
       fetched_data = transcript.fetch()
       full_transcript = " ".join([s.text for s in fetched_data])
       if full_transcript.strip():
-        return f"YouTube Video ({video_id})", full_transcript[:35000]
+        return f"YouTube Video ({video_id})", full_transcript[:60000]
     except Exception:
       pass
     raise ValueError(
@@ -164,7 +252,7 @@ def fetch_website_text(url: str) -> tuple[str, str]:
     )
 
   headers = {
-      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/13.0)",
+      "User-Agent": "Mozilla/5.0 (compatible; MaxAIAssistant/14.0)",
       "Accept": "text/html,application/xhtml+xml,text/plain",
   }
   with requests.Session() as session:
@@ -212,7 +300,7 @@ def fetch_website_text(url: str) -> tuple[str, str]:
       page_text = "\n".join(lines)
       if not page_text:
         raise ValueError("Trang web trống.")
-      return title or current_url, page_text[:35000]
+      return title or current_url, page_text[:60000]
   raise ValueError("Chuyển hướng quá nhiều lần.")
 # -------------------- 4. ĐỌC CAD (DXF) & GIỌNG NÓI 2 CHIỀU --------------------
 def parse_dxf_cad_file(file_bytes: bytes) -> str:
@@ -307,7 +395,7 @@ def text_to_speech_vietnamese(
 def deep_multi_search(
     queries: list[str], tavily_key: str = "", max_per_query: int = 3
 ) -> tuple[list[dict], str]:
-  valid_queries = [q.strip() for q in queries if q and q.strip()][:2]
+  valid_queries = [q.strip() for q in queries if q and q.strip()][:3]
   if not valid_queries:
     return [], ""
 
@@ -364,7 +452,7 @@ def format_sources_for_ai(sources: list[dict]) -> str:
 
 def create_word_file(content: str) -> bytes:
   doc = Document()
-  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V13.0", level=1)
+  doc.add_heading("Báo Cáo Từ Siêu Trợ Lý AI V14.0", level=1)
   doc.add_paragraph(f"Thời gian xuất: {get_vietnam_time_str()}")
   doc.add_paragraph("-" * 40)
   for line in content.split("\n"):
@@ -603,8 +691,24 @@ def convert_attached_files(
       st.error(f"Lỗi chuyển đổi tệp {fname}: {conv_err}")
 
   return converted_outputs
-# -------------------- 6. KHỞI TẠO GIAO DIỆN & BỘ NHỚ --------------------
-st.set_page_config(page_title="Siêu Trợ Lý AI V13.0", page_icon="🧠", layout="wide")
+# -------------------- 6. KHÓA BẢO MẬT CÁ NHÂN & KHỞI TẠO GIAO DIỆN --------------------
+st.set_page_config(page_title="Siêu Trợ Lý AI V14.0", page_icon="🧠", layout="wide")
+
+required_pwd = st.secrets.get("APP_PASSWORD", "123456").strip()
+if "authenticated" not in st.session_state:
+  st.session_state.authenticated = False
+
+if not st.session_state.authenticated:
+  st.title("🔒 Cổng Bảo Mật Trợ Lý Cá Nhân")
+  st.caption("Vui lòng nhập mật khẩu riêng để mở khóa dữ liệu và bộ não AI.")
+  pwd_input = st.text_input("Mật khẩu truy cập:", type="password")
+  if st.button("🔓 Mở khóa", type="primary"):
+    if pwd_input == required_pwd:
+      st.session_state.authenticated = True
+      st.rerun()
+    else:
+      st.error("❌ Mật khẩu chưa chính xác!")
+  st.stop()
 
 if "sessions" not in st.session_state:
   st.session_state.sessions = load_all_sessions()
@@ -630,14 +734,17 @@ current_session.setdefault("doc_context", "")
 current_session.setdefault("doc_names", [])
 st.session_state.session_dataframes.setdefault(current_sid, {})
 
-st.title(f"🧠 {current_session['title']}")
-st.caption(
-    f"🕒 {get_vietnam_time_str()} | Tư duy con người • Giọng nói • Chuyển đổi File"
+cloud_status = (
+    "☁️ Đồng bộ GitHub Cloud: Bật"
+    if st.secrets.get("GITHUB_TOKEN", "").strip()
+    else "💾 Lưu cục bộ (Thêm GITHUB_TOKEN để lưu vĩnh viễn)"
 )
+st.title(f"🧠 {current_session['title']}")
+st.caption(f"🕒 {get_vietnam_time_str()} | {cloud_status}")
 
 if current_session["doc_names"]:
   st.info(
-      "📚 **Tài liệu & Dữ liệu đang ghim trong phiên chat này:** "
+      "📚 **Tài liệu & Dữ liệu đang ghim (Hỗ trợ RAG siêu dài):** "
       + ", ".join(current_session["doc_names"])
   )
 
@@ -781,7 +888,7 @@ with st.sidebar:
 
   st.divider()
   deep_reasoning_mode = st.toggle(
-      "🧠 Chế độ Suy nghĩ sâu (Tự phản biện 2 vòng)",
+      "🧠 Chế độ Suy nghĩ sâu (Tự phản biện & Tìm kiếm 2 vòng)",
       value=False,
   )
   auto_search_enabled = st.toggle("🌐 Nghiên cứu đa chiều Internet", value=True)
@@ -819,6 +926,11 @@ with st.sidebar:
     with c2:
       if st.button("Xóa link", use_container_width=True):
         st.session_state.website_context = ""
+
+  st.divider()
+  if st.button("🔒 Khóa màn hình ngay", use_container_width=True):
+    st.session_state.authenticated = False
+    st.rerun()
 # -------------------- 8. HIỂN THỊ LỊCH SỬ PHIÊN CHAT HIỆN TẠI --------------------
 active_messages = current_session["messages"]
 selected_voice_code = voice_choice.split(" ")[0]
@@ -1017,7 +1129,7 @@ if chat_submission or voice_prompt_audio:
     except Exception as exc:
       st.error(f"Lỗi xử lý tệp {file.name}: {exc}")
 
-  current_session["doc_context"] = doc_context[:80000]
+  current_session["doc_context"] = doc_context[:250000]
   st.session_state.session_dataframes[current_sid] = dataframes_dict
 
   display_user_msg = user_input
@@ -1148,21 +1260,47 @@ if chat_submission or voice_prompt_audio:
           image_prompt_en = t_res.text.strip()
       except Exception:
         pass
-# BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG (thụt lề 2 dấu cách)
+# BƯỚC 2: CHẠY CÁC CÔNG CỤ TƯƠNG ỨNG (TÌM KIẾM ĐA VÒNG + PYTHON + VẼ ẢNH)
   auto_sources_text = ""
   found_links_summary = ""
   if need_search:
     with st.spinner(
-        f"🔎 Đang nghiên cứu đa chiều: {', '.join(search_queries)}..."
+        f"🔎 Đang nghiên cứu vòng 1: {', '.join(search_queries)}..."
     ):
       sources, engine = deep_multi_search(
           search_queries, tavily_key=tavily_key, max_per_query=3
       )
+      # Vòng 2 tự động bổ sung nếu bật Suy nghĩ sâu hoặc kết quả vòng 1 còn ít
+      if sources and (deep_reasoning_mode or len(sources) < 3):
+        try:
+          initial_summary = "\n".join([s["title"] for s in sources])
+          follow_prompt = (
+              f"Câu hỏi: '{user_input}'. Vòng 1 đã tìm thấy:\n{initial_summary}\n"
+              "Nếu còn thiếu số liệu đối chiếu hoặc góc nhìn quan trọng, hãy"
+              " trả về 1 từ khóa tìm kiếm tiếng Việt bổ sung duy nhất (nếu đã"
+              " đủ thì trả về chữ: DU):"
+          )
+          f_res = client.models.generate_content(
+              model="gemini-2.5-flash", contents=follow_prompt
+          )
+          extra_q = (f_res.text or "").strip().strip('"')
+          if extra_q and extra_q.upper() != "DU" and len(extra_q) < 100:
+            with st.spinner(f"🔎 Đang điều tra sâu vòng 2: {extra_q}..."):
+              more_sources, _ = deep_multi_search(
+                  [extra_q], tavily_key=tavily_key, max_per_query=2
+              )
+              existing_urls = {s["url"] for s in sources}
+              for ms in more_sources:
+                if ms["url"] not in existing_urls:
+                  sources.append(ms)
+        except Exception:
+          pass
+
       if sources:
         auto_sources_text = format_sources_for_ai(sources)
         links = "\n".join([f"- [{s['title']}]({s['url']})" for s in sources])
         found_links_summary = (
-            f"\n\n---\n**🌐 Nguồn đối chiếu ({engine}):**\n{links}"
+            f"\n\n---\n**🌐 Nguồn đối chiếu đa vòng ({engine}):**\n{links}"
         )
 
   python_exec_result = ""
@@ -1202,7 +1340,7 @@ if chat_submission or voice_prompt_audio:
       if not generated_art_bytes:
         st.warning(f"⚠️ {art_engine_used}")
 
-  # BƯỚC 3: TỔNG HỢP TƯ DUY & PHONG CÁCH CON NGƯỜI (HUMAN-LIKE COGNITION)
+  # BƯỚC 3: TỔNG HỢP TƯ DUY CON NGƯỜI & TRÍCH LỌC TÀI LIỆU SIÊU DÀI (RAG)
   base_persona = expert_personas[selected_role]
   full_instruction = (
       f"{base_persona}\n"
@@ -1233,14 +1371,17 @@ if chat_submission or voice_prompt_audio:
         f"\nHiểu biết về người dùng:\n{st.session_state.long_term_memory.strip()}\n"
     )
   if doc_context:
+    smart_doc_slice = retrieve_relevant_doc_chunks(
+        doc_context, user_input, max_chars=55000
+    )
     full_instruction += (
-        "\n--- TÀI LIỆU / CAD / ÂM THANH ĐANG GHIM TRONG PHIÊN CHAT ---\n"
-        + doc_context[:80000]
+        "\n--- TÀI LIỆU / CAD / ÂM THANH ĐANG GHIM (ĐÃ LỌC ĐOẠN LIÊN QUAN) ---\n"
+        + smart_doc_slice
         + "\n"
     )
   if st.session_state.website_context:
     full_instruction += (
-        f"\nWebsite đang đọc:\n{st.session_state.website_context}\n"
+        f"\nWebsite đang đọc:\n{st.session_state.website_context[:45000]}\n"
     )
   if auto_sources_text:
     full_instruction += f"\nDữ liệu Internet:\n{auto_sources_text}\n"
