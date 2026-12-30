@@ -686,46 +686,59 @@ def convert_attached_files(
             os.remove(v_path)
           if os.path.exists(mp3_path):
             os.remove(mp3_path)
-     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF)
+     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) KHỔ NGANG CHUẨN TRÌNH KÝ
       elif fname_lower.endswith((".xlsx", ".docx")) and any(
           k in cmd
           for k in ["sang pdf", "thành pdf", "ra pdf", ".pdf", "chuyển pdf"]
       ):
-        from fpdf import FPDF
-        pdf = FPDF()
-        pdf.add_page()
-        # Tải font DejaVuSans có sẵn trong fpdf2 / hệ thống Linux để gõ tiếng Việt không lỗi dấu
-        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        if os.path.exists(font_path):
-          pdf.add_font("DejaVu", "", font_path)
-          pdf.set_font("DejaVu", size=9)
-        else:
-          pdf.set_font("Helvetica", size=9)
+        from matplotlib.backends.backend_pdf import PdfPages
 
-        if fname_lower.endswith(".xlsx"):
-          excel_obj = pd.ExcelFile(BytesIO(raw_bytes))
-          for s_name in excel_obj.sheet_names:
-            df_s = pd.read_excel(excel_obj, sheet_name=s_name).fillna("")
-            pdf.cell(0, 8, txt=f"SHEET: {s_name}", ln=True)
-            col_w = 190 / max(len(df_s.columns), 1)
-            for col in df_s.columns:
-              pdf.cell(col_w, 7, txt=str(col)[:25], border=1)
-            pdf.ln()
-            for _, row in df_s.head(200).iterrows():
-              for val in row:
-                pdf.cell(col_w, 6, txt=str(val)[:25], border=1)
-              pdf.ln()
-            pdf.ln(4)
-        else:
-          doc_obj = Document(BytesIO(raw_bytes))
-          for p in doc_obj.paragraphs:
-            if p.text.strip():
-              pdf.multi_cell(0, 6, txt=p.text.strip())
-              pdf.ln(1)
+        pdf_buf = BytesIO()
+        with PdfPages(pdf_buf) as pdf_pages:
+          if fname_lower.endswith(".xlsx"):
+            excel_obj = pd.ExcelFile(BytesIO(raw_bytes))
+            for s_name in excel_obj.sheet_names:
+              df_s = pd.read_excel(excel_obj, sheet_name=s_name).fillna("")
+              if df_s.empty:
+                continue
+              rows_per_page = 28
+              total_rows = len(df_s)
+              for start_r in range(0, min(total_rows, 280), rows_per_page):
+                chunk_df = df_s.iloc[start_r : start_r + rows_per_page]
+                fig, ax = plt.subplots(figsize=(11.69, 8.27))
+                ax.axis("off")
+                ax.set_title(
+                    f"{fname} - Sheet: {s_name} (Trang {start_r // rows_per_page + 1})",
+                    fontsize=10,
+                    fontweight="bold",
+                    pad=10,
+                )
+                tbl = ax.table(
+                    cellText=chunk_df.values,
+                    colLabels=[str(c)[:30] for c in chunk_df.columns],
+                    loc="center",
+                    cellLoc="left",
+                )
+                tbl.auto_set_font_size(False)
+                tbl.set_fontsize(7)
+                tbl.scale(1, 1.35)
+                pdf_pages.savefig(fig, bbox_inches="tight")
+                plt.close(fig)
+          else:
+            doc_obj = Document(BytesIO(raw_bytes))
+            lines = [p.text.strip() for p in doc_obj.paragraphs if p.text.strip()]
+            text_block = "\n".join(lines[:45]) or "(Tài liệu trống)"
+            fig, ax = plt.subplots(figsize=(8.27, 11.69))
+            ax.axis("off")
+            ax.text(
+                0.05, 0.95, text_block, va="top", ha="left", fontsize=9, wrap=True
+            )
+            pdf_pages.savefig(fig, bbox_inches="tight")
+            plt.close(fig)
 
-        pdf_bytes = bytes(pdf.output())
+        pdf_buf.seek(0)
         converted_outputs.append(
-            (f"{base_name}_converted.pdf", pdf_bytes, "application/pdf")
+            (f"{base_name}_converted.pdf", pdf_buf.getvalue(), "application/pdf")
         )
     except Exception as conv_err:
       st.error(f"Lỗi chuyển đổi tệp {fname}: {conv_err}")
