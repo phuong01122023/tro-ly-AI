@@ -686,92 +686,32 @@ def convert_attached_files(
             os.remove(v_path)
           if os.path.exists(mp3_path):
             os.remove(mp3_path)
-     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) CHUẨN ĐẸP & ĐÚNG PHÔNG TIẾNG VIỆT
+     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) GIỮ NGUYÊN 100% ĐỊNH DẠNG GỐC
       elif fname_lower.endswith((".xlsx", ".docx")) and "pdf" in cmd:
-        from fpdf import FPDF
-
-        pdf = FPDF(orientation="L", unit="mm", format="A4")
-        pdf.set_auto_page_break(auto=True, margin=10)
-        pdf.add_page()
-
-        # Tải trực tiếp tệp phông Unicode DejaVuSans.ttf từ kho mã nguồn chuẩn
-        font_path = "DejaVuSans.ttf"
-        if not os.path.exists(font_path) or os.path.getsize(font_path) < 100000:
-          font_urls = [
-              "/".join(["https:/", "https://githubusercontent.com", "prawnpdf", "prawn", "master", "data", "fonts", "DejaVuSans.ttf"]),
-              "/".join(["https:/", "github.com", "matomo-org", "travis-scripts", "raw", "master", "fonts", "DejaVuSans.ttf"]),
-          ]
-          for f_url in font_urls:
-            try:
-              f_res = requests.get(f_url, timeout=12)
-              if f_res.status_code == 200 and len(f_res.content) > 100000:
-                with open(font_path, "wb") as f_out:
-                  f_out.write(f_res.content)
-                break
-            except Exception:
-              continue
-
-        has_unicode_font = os.path.exists(font_path) and os.path.getsize(font_path) > 100000
-        if has_unicode_font:
-          pdf.add_font("DejaVu", "", font_path)
-          pdf.add_font("DejaVu", "B", font_path)
-          pdf.set_font("DejaVu", size=8)
-        else:
-          pdf.set_font("Helvetica", size=8)
-
-        def clean_cell(val: object) -> str:
-          s = str(val).replace("\r", " ").strip()
-          if s.startswith("Unnamed:"):
-            return ""
-          if not has_unicode_font:
-            s = s.encode("latin-1", "replace").decode("latin-1")
-          return s
-
-        if fname_lower.endswith(".xlsx"):
-          excel_obj = pd.ExcelFile(BytesIO(raw_bytes))
-          has_any_data = False
-          for s_name in excel_obj.sheet_names:
-            df_s = pd.read_excel(excel_obj, sheet_name=s_name, header=None).fillna("")
-            # Loại bỏ các hàng và cột hoàn toàn trống
-            df_s = df_s.loc[(df_s != "").any(axis=1)]
-            df_s = df_s.loc[:, (df_s != "").any(axis=0)]
-            if df_s.empty:
-              continue
-            has_any_data = True
-
-            # Tính tỷ lệ độ rộng cột tự động dựa theo độ dài chữ thực tế của từng cột
-            col_widths = []
-            for col_idx in df_s.columns:
-              max_len = df_s[col_idx].astype(str).map(len).max()
-              col_widths.append(max(min(max_len, 45), 6))
-
-            pdf.set_font_size(7.5)
-            with pdf.table(
-                col_widths=col_widths,
-                text_align="LEFT",
-                line_height=4.5,
-                padding=1.5,
-                first_row_as_headings=False,
-            ) as table:
-              for _, row in df_s.head(350).iterrows():
-                pdf_row = table.row()
-                for val in row:
-                  pdf_row.cell(clean_cell(val))
-            pdf.ln(5)
-
-          if not has_any_data:
-            pdf.cell(0, 10, text="File Excel trống.")
-        else:
-          doc_obj = Document(BytesIO(raw_bytes))
-          for p in doc_obj.paragraphs:
-            if p.text.strip():
-              pdf.multi_cell(0, 6, text=clean_cell(p.text))
-              pdf.ln(1)
-
-        raw_pdf = bytes(pdf.output())
-        converted_outputs.append(
-            (f"{base_name}_converted.pdf", raw_pdf, "application/pdf")
-        )
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp_dir:
+          in_path = os.path.join(tmp_dir, fname)
+          with open(in_path, "wb") as f_in:
+            f_in.write(raw_bytes)
+          subprocess.run(
+              [
+                  "libreoffice",
+                  "--headless",
+                  "--convert-to",
+                  "pdf",
+                  "--outdir",
+                  tmp_dir,
+                  in_path,
+              ],
+              check=True,
+              timeout=45,
+          )
+          out_pdf_path = os.path.join(tmp_dir, f"{base_name}.pdf")
+          if os.path.exists(out_pdf_path):
+            with open(out_pdf_path, "rb") as f_out:
+              converted_outputs.append(
+                  (f"{base_name}_converted.pdf", f_out.read(), "application/pdf")
+              )
     except Exception as conv_err:
       st.error(f"Lỗi chuyển đổi tệp {fname}: {conv_err}")
 
