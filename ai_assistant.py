@@ -698,7 +698,11 @@ def convert_attached_files(
               ws.page_setup.paperSize = ws.PAPERSIZE_A3
               ws.sheet_properties.pageSetUpPr.fitToPage = True
               ws.page_setup.fitToWidth = 1
-              ws.page_setup.fitToHeight = 0
+              ws.page_setup.fitToHeight = 1
+              ws.page_margins.top = 0.3
+              ws.page_margins.bottom = 0.3
+              ws.page_margins.left = 0.3
+              ws.page_margins.right = 0.3
             wb.save(in_path)
           else:
             with open(in_path, "wb") as f_in:
