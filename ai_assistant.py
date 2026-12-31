@@ -1509,6 +1509,28 @@ if chat_submission or voice_prompt_audio:
       if not generated_art_bytes:
         st.warning(f"⚠️ {art_engine_used}")
 # BƯỚC 2.5: TÁC VỤ ĐIỀU HÀNH CẤP CAO V16.0 (thụt lề 2 dấu cách)
+  map_points_df = None
+  if any(
+      k in user_input.lower()
+      for k in ["bản đồ", "tọa độ", "vị trí trên map", "vẽ map", "ghim vị trí"]
+  ):
+    with st.spinner("🗺️ Đang xác định tọa độ và dựng bản đồ tương tác..."):
+      try:
+        map_prompt = (
+            f"Từ yêu cầu: '{user_input}' và dữ liệu:\n{auto_sources_text[:4000]}\n"
+            "Hãy trả về ĐÚNG mảng JSON gồm danh sách các địa điểm kèm tọa độ"
+            ' chính xác: [{"name": "Tên địa điểm", "lat": 10.7769, "lon": 106.7009}]'
+        )
+        m_res = client.models.generate_content(
+            model="gemini-2.5-flash", contents=map_prompt
+        )
+        m_match = re.search(r"\[.*\]", m_res.text or "", re.DOTALL)
+        if m_match:
+          m_rows = json.loads(m_match.group(0))
+          if m_rows and "lat" in m_rows[0] and "lon" in m_rows[0]:
+            map_points_df = pd.DataFrame(m_rows)
+      except Exception:
+        pass
   enterprise_downloads = []
   u_lower = user_input.lower()
 
@@ -1953,6 +1975,10 @@ if chat_submission or voice_prompt_audio:
         if generated_art_bytes:
           st.image(generated_art_bytes, caption=art_cap)
 
+        if map_points_df is not None and not map_points_df.empty:
+          st.map(map_points_df, latitude="lat", longitude="lon", size=40)
+          st.dataframe(map_points_df, use_container_width=True)
+
         if converted_files_ready:
           st.success(
               "✅ Đã tạo / chuyển đổi tệp thành công! Bấm tải về bên dưới:"
@@ -1977,7 +2003,7 @@ if chat_submission or voice_prompt_audio:
         })
         save_all_sessions(st.session_state.sessions)
         success = True
-        if not converted_files_ready:
+        if not converted_files_ready and map_points_df is None:
           st.rerun()
       except Exception:
         pass
@@ -2071,6 +2097,10 @@ if chat_submission or voice_prompt_audio:
           if generated_art_bytes:
             st.image(generated_art_bytes, caption=art_cap)
 
+          if map_points_df is not None and not map_points_df.empty:
+           st.map(map_points_df, latitude="lat", longitude="lon", size=40)
+           st.dataframe(map_points_df, use_container_width=True)
+
           if converted_files_ready:
             st.success(
                 "✅ Đã tạo / chuyển đổi tệp thành công! Bấm tải về bên dưới:"
@@ -2102,7 +2132,7 @@ if chat_submission or voice_prompt_audio:
             except Exception:
               pass
 
-          if not converted_files_ready:
+          if not converted_files_ready and map_points_df is None:
             st.rerun()
           break
         except Exception as exc:
