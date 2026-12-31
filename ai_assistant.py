@@ -694,22 +694,45 @@ def convert_attached_files(
           if fname_lower.endswith(".xlsx"):
             wb = openpyxl.load_workbook(BytesIO(raw_bytes))
             for ws in wb.worksheets:
-              ws.print_area = None
+              # 1. Tìm đúng cột và hàng cuối cùng thực sự có dữ liệu (bỏ vùng trắng dư bên phải)
+              real_max_r = 1
+              real_max_c = 1
+              for r in range(1, ws.max_row + 1):
+                for c in range(1, ws.max_column + 1):
+                  if ws.cell(r, c).value not in (None, ""):
+                    if r > real_max_r:
+                      real_max_r = r
+                    if c > real_max_c:
+                      real_max_c = c
+              last_col_letter = openpyxl.utils.get_column_letter(real_max_c)
+              ws.print_area = f"A1:{last_col_letter}{real_max_r}"
+
+              # 2. Xóa ngắt trang thủ công & tỷ lệ scale cũ, ép vừa khít 1 trang A3 ngang
               ws.row_breaks.brk = []
               ws.col_breaks.brk = []
+              ws.page_setup.scale = None
               ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
               ws.page_setup.paperSize = ws.PAPERSIZE_A3
               ws.sheet_properties.pageSetUpPr.fitToPage = True
               ws.page_setup.fitToWidth = 1
               ws.page_setup.fitToHeight = 1
-              ws.page_margins.top = 0.25
-              ws.page_margins.bottom = 0.25
-              ws.page_margins.left = 0.25
-              ws.page_margins.right = 0.25
-              for r_idx in range(1, ws.max_row + 1):
-                cur_h = ws.row_dimensions[r_idx].height
-                if cur_h is not None:
-                  ws.row_dimensions[r_idx].height = cur_h + 6
+              ws.page_margins.top = 0.2
+              ws.page_margins.bottom = 0.2
+              ws.page_margins.left = 0.2
+              ws.page_margins.right = 0.2
+
+              # 3. Nới rộng chiều cao dòng đủ chứa hết chữ (không bao giờ bị cắt mất chữ dưới)
+              for r_idx in range(1, real_max_r + 1):
+                max_lines = 1
+                for c_idx in range(1, real_max_c + 1):
+                  val = ws.cell(r_idx, c_idx).value
+                  if val:
+                    s_val = str(val)
+                    lines = s_val.count("\n") + 1 + (len(s_val) // 35)
+                    if lines > max_lines:
+                      max_lines = lines
+                cur_h = ws.row_dimensions[r_idx].height or 18
+                ws.row_dimensions[r_idx].height = max(cur_h + 6, max_lines * 14)
             wb.save(in_path)
           else:
             with open(in_path, "wb") as f_in:
