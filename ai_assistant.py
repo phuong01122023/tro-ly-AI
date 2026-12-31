@@ -686,28 +686,18 @@ def convert_attached_files(
             os.remove(v_path)
           if os.path.exists(mp3_path):
             os.remove(mp3_path)
-     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) CO KHÍT 1 TRANG NGANG
+     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) CHUẨN KHÍT 1 TRANG A3
       elif fname_lower.endswith((".xlsx", ".docx")) and "pdf" in cmd:
         import subprocess
         with tempfile.TemporaryDirectory() as tmp_dir:
           in_path = os.path.join(tmp_dir, fname)
           if fname_lower.endswith(".xlsx"):
             wb = openpyxl.load_workbook(BytesIO(raw_bytes))
+            for key_name in list(wb.defined_names.keys()):
+              if "print_area" in key_name.lower():
+                del wb.defined_names[key_name]
             for ws in wb.worksheets:
-              # 1. Tìm đúng cột và hàng cuối cùng thực sự có dữ liệu (bỏ vùng trắng dư bên phải)
-              real_max_r = 1
-              real_max_c = 1
-              for r in range(1, ws.max_row + 1):
-                for c in range(1, ws.max_column + 1):
-                  if ws.cell(r, c).value not in (None, ""):
-                    if r > real_max_r:
-                      real_max_r = r
-                    if c > real_max_c:
-                      real_max_c = c
-              last_col_letter = openpyxl.utils.get_column_letter(real_max_c)
-              ws.print_area = f"A1:{last_col_letter}{real_max_r}"
-
-              # 2. Xóa ngắt trang thủ công & tỷ lệ scale cũ, ép vừa khít 1 trang A3 ngang
+              ws.print_area = None
               ws.row_breaks.brk = []
               ws.col_breaks.brk = []
               ws.page_setup.scale = None
@@ -721,29 +711,33 @@ def convert_attached_files(
               ws.page_margins.left = 0.2
               ws.page_margins.right = 0.2
 
-              # 3. Nới rộng chiều cao dòng đủ chứa hết chữ (không bao giờ bị cắt mất chữ dưới)
-              for r_idx in range(1, real_max_r + 1):
+              # Xóa các ô chỉ chứa dấu cách thừa & nới đủ chiều cao cho ô nhiều dòng
+              for r_idx in range(1, ws.max_row + 1):
                 max_lines = 1
-                for c_idx in range(1, real_max_c + 1):
-                  val = ws.cell(r_idx, c_idx).value
-                  if val:
-                    s_val = str(val)
-                    lines = s_val.count("\n") + 1 + (len(s_val) // 35)
+                for c_idx in range(1, ws.max_column + 1):
+                  cell_val = ws.cell(r_idx, c_idx).value
+                  if isinstance(cell_val, str) and not cell_val.strip():
+                    ws.cell(r_idx, c_idx).value = None
+                  elif cell_val is not None:
+                    s_val = str(cell_val)
+                    lines = s_val.count("\n") + 1 + (len(s_val) // 32)
                     if lines > max_lines:
                       max_lines = lines
                 cur_h = ws.row_dimensions[r_idx].height or 18
                 ws.row_dimensions[r_idx].height = max(cur_h + 6, max_lines * 14)
             wb.save(in_path)
+            convert_arg = 'pdf:calc_pdf_Export:{"SinglePageSheets":{"type":"boolean","value":"true"}}'
           else:
             with open(in_path, "wb") as f_in:
               f_in.write(raw_bytes)
+            convert_arg = "pdf"
 
           subprocess.run(
               [
                   "libreoffice",
                   "--headless",
                   "--convert-to",
-                  "pdf",
+                  convert_arg,
                   "--outdir",
                   tmp_dir,
                   in_path,
