@@ -694,15 +694,22 @@ def convert_attached_files(
           if fname_lower.endswith(".xlsx"):
             wb = openpyxl.load_workbook(BytesIO(raw_bytes))
             for ws in wb.worksheets:
+              ws.print_area = None
+              ws.row_breaks.brk = []
+              ws.col_breaks.brk = []
               ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
               ws.page_setup.paperSize = ws.PAPERSIZE_A3
               ws.sheet_properties.pageSetUpPr.fitToPage = True
               ws.page_setup.fitToWidth = 1
               ws.page_setup.fitToHeight = 1
-              ws.page_margins.top = 0.3
-              ws.page_margins.bottom = 0.3
-              ws.page_margins.left = 0.3
-              ws.page_margins.right = 0.3
+              ws.page_margins.top = 0.25
+              ws.page_margins.bottom = 0.25
+              ws.page_margins.left = 0.25
+              ws.page_margins.right = 0.25
+              for r_idx in range(1, ws.max_row + 1):
+                cur_h = ws.row_dimensions[r_idx].height
+                if cur_h is not None:
+                  ws.row_dimensions[r_idx].height = cur_h + 6
             wb.save(in_path)
           else:
             with open(in_path, "wb") as f_in:
