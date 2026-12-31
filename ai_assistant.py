@@ -686,13 +686,24 @@ def convert_attached_files(
             os.remove(v_path)
           if os.path.exists(mp3_path):
             os.remove(mp3_path)
-     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) GIỮ NGUYÊN 100% ĐỊNH DẠNG GỐC
+     # 5. EXCEL (.XLSX) & WORD (.DOCX) SANG PDF (.PDF) CO KHÍT 1 TRANG NGANG
       elif fname_lower.endswith((".xlsx", ".docx")) and "pdf" in cmd:
         import subprocess
         with tempfile.TemporaryDirectory() as tmp_dir:
           in_path = os.path.join(tmp_dir, fname)
-          with open(in_path, "wb") as f_in:
-            f_in.write(raw_bytes)
+          if fname_lower.endswith(".xlsx"):
+            wb = openpyxl.load_workbook(BytesIO(raw_bytes))
+            for ws in wb.worksheets:
+              ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+              ws.page_setup.paperSize = ws.PAPERSIZE_A3
+              ws.sheet_properties.pageSetUpPr.fitToPage = True
+              ws.page_setup.fitToWidth = 1
+              ws.page_setup.fitToHeight = 0
+            wb.save(in_path)
+          else:
+            with open(in_path, "wb") as f_in:
+              f_in.write(raw_bytes)
+
           subprocess.run(
               [
                   "libreoffice",
