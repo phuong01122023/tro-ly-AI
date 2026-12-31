@@ -1512,14 +1512,15 @@ if chat_submission or voice_prompt_audio:
   map_points_df = None
   if any(
       k in user_input.lower()
-      for k in ["bản đồ", "tọa độ", "vị trí trên map", "vẽ map", "ghim vị trí"]
+      for k in ["bản đồ", "map", "tọa độ", "vị trí", "chỉ đường", "định vị"]
   ):
     with st.spinner("🗺️ Đang xác định tọa độ và dựng bản đồ tương tác..."):
       try:
         map_prompt = (
             f"Từ yêu cầu: '{user_input}' và dữ liệu:\n{auto_sources_text[:4000]}\n"
             "Hãy trả về ĐÚNG mảng JSON gồm danh sách các địa điểm kèm tọa độ"
-            ' chính xác: [{"name": "Tên địa điểm", "lat": 10.7769, "lon": 106.7009}]'
+            ' dạng SỐ THỰC (không đặt số trong ngoặc kép): [{"name": "Tên địa điểm",'
+            ' "lat": 10.7769, "lon": 106.7009}]'
         )
         m_res = client.models.generate_content(
             model="gemini-2.5-flash", contents=map_prompt
@@ -1527,8 +1528,18 @@ if chat_submission or voice_prompt_audio:
         m_match = re.search(r"\[.*\]", m_res.text or "", re.DOTALL)
         if m_match:
           m_rows = json.loads(m_match.group(0))
-          if m_rows and "lat" in m_rows[0] and "lon" in m_rows[0]:
-            map_points_df = pd.DataFrame(m_rows)
+          df_m = pd.DataFrame(m_rows)
+          if "lat" in df_m.columns and "lon" in df_m.columns:
+            df_m["lat"] = pd.to_numeric(df_m["lat"], errors="coerce")
+            df_m["lon"] = pd.to_numeric(df_m["lon"], errors="coerce")
+            df_m = df_m.dropna(subset=["lat", "lon"])
+            if not df_m.empty:
+              map_points_df = df_m
+              doc_context += (
+                  f"\n[HỆ THỐNG ĐÃ DỰNG XONG BẢN ĐỒ TƯƠNG TÁC GỒM {len(df_m)} ĐIỂM"
+                  " TỌA ĐỘ. Hãy giới thiệu ngắn gọn các điểm này, bản đồ sẽ tự"
+                  " động hiển thị ngay bên dưới câu trả lời.]\n"
+              )
       except Exception:
         pass
   enterprise_downloads = []
